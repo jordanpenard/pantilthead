@@ -1,26 +1,392 @@
 
 #include <AccelStepper.h>
+#include <Wire.h> 
+#include <LiquidCrystal_I2C.h>
+#include <Keypad.h>
+
+
+#define nbStepsInOnePanRevolution 4096 // To Be Updated
+
+#define LCD_DEVICEID 0x20
+// Connecter to I2C: 4 (SDA) and 5 (SCL) on Arduino board
+
+#define LCD_MENU_INIT_1 "A: Pan to the right "
+#define LCD_MENU_INIT_2 "B: Pan to the left  "
+#define LCD_MENU_INIT_3 "Manual moves :      "
+#define LCD_MENU_INIT_4 "4: Left 6: Right    "
+
+#define LCD_MENU_SETUP_PANNING_1 "A: Nb photos : xxxxx"
+#define LCD_MENU_SETUP_PANNING_2 "B: Nb steps : xxxxx "
+#define LCD_MENU_SETUP_PANNING_3 "Full angle : xxx.xx°"
+#define LCD_MENU_SETUP_PANNING_4 "C:Del  D:Demo   #:OK"
+
+#define LCD_MENU_SETUP_SHUTTER_DELAY_1 "Interval in s : xxxx"
+#define LCD_MENU_SETUP_SHUTTER_DELAY_2 "Total time  xx:xx:xx"
+#define LCD_MENU_SETUP_SHUTTER_DELAY_3 "Demo: A:20 B:25 C:30"
+#define LCD_MENU_SETUP_SHUTTER_DELAY_4 "D:Del           #:GO"
+
 
 // Panning Motor pin definitions
-#define motorPanPin1  3     // IN1 on the ULN2003 driver 1
-#define motorPanPin2  4     // IN2 on the ULN2003 driver 1
-#define motorPanPin3  5     // IN3 on the ULN2003 driver 1
-#define motorPanPin4  6     // IN4 on the ULN2003 driver 1
+#define motorPanPin1  2     // IN1 on the ULN2003 driver 1
+#define motorPanPin2  3     // IN2 on the ULN2003 driver 1
+#define motorPanPin3  4     // IN3 on the ULN2003 driver 1
+#define motorPanPin4  5     // IN4 on the ULN2003 driver 1
+
+// Keypad settings
+#define KEYPAD_ROWS 4 //four rows
+#define KEYPAD_COLS 4 //four columns
+char keypadKeys[KEYPAD_ROWS][KEYPAD_COLS] = {
+  {'1','2','3','A'},
+  {'4','5','6','B'},
+  {'7','8','9','C'},
+  {'*','0','#','D'}};
+byte keypadRowPins[KEYPAD_ROWS] = {13, 12, 11, 10}; //connect to the row pinouts of the keypad
+byte keypadColPins[KEYPAD_COLS] = {9, 8, 7, 6};     //connect to the column pinouts of the keypad
+
+Keypad keypad = Keypad( makeKeymap(keypadKeys), keypadRowPins, keypadColPins, KEYPAD_ROWS, KEYPAD_COLS );
 
 // Initialize with pin sequence IN1-IN3-IN2-IN4 for using the AccelStepper with 28BYJ-48
 AccelStepper panning(AccelStepper::HALF4WIRE, motorPanPin1, motorPanPin3, motorPanPin2, motorPanPin4);
 
+LiquidCrystal_I2C lcd(LCD_DEVICEID);  // Set the LCD I2C address
+
+
+char keyPressed = NO_KEY;
+
+enum state { INIT, SETUP_PANNING, SETUP_SHUTTER_DELAY, RUNNING };
+state currentState = INIT;
+
+
+struct typingZone {
+  bool active = false;
+  int activeChar;
+  int lineNumber;
+  int firstCol;
+  int nbCol;
+  int currentValue;
+};
+typingZone * typingZoneCollection[10];
+int nbTypingZone = 0;
+
+bool panningDirection;
+
+int nbPhotoTypingArea;
+int nbStepsTypingArea;
+int intervalTypingArea;
+int nbPhotos, nbSteps, interval;
+
+
 void setup() {
+  Serial.begin(9600);
+
   panning.setMaxSpeed(1000.0);
   panning.setAcceleration(100.0); // acceleration/deceleration rate
+  
+  lcd.begin(20,4);               // initialize a 20x4 characters lcd 
+
+  printFullScreen();
 }
 
-void loop() { // Do +200, stop, do +200, stop, ....
 
-  // When target is reached
-  if (panning.distanceToGo() == 0) {
-    panning.move(200);
+// Disable a typing area and enable another one
+// Don't enable anything if parameter is < 0
+void changeTypingArea(int newArea) {
+  for (int i = 0; i < nbTypingZone; i++) 
+    typingZoneCollection[i]->active = false;
+
+  if (newArea >= 0 && newArea < nbTypingZone) {
+    typingZone * currentTypingZone = typingZoneCollection[newArea];
+    currentTypingZone->active = true;
+    
+    lcd.setCursor(currentTypingZone->firstCol + currentTypingZone->activeChar, currentTypingZone->lineNumber);
+    if (currentTypingZone->activeChar == currentTypingZone->nbCol) 
+      lcd.moveCursorLeft();
   }
+}
+
+// Reset the typing area
+void resetTypingArea(int index) {
+  typingZone * currentTypingZone = typingZoneCollection[index];
+  
+  currentTypingZone->activeChar = 0;
+  currentTypingZone->currentValue = 0;
+  
+  lcd.setCursor(currentTypingZone->firstCol, currentTypingZone->lineNumber);
+  for (int i = 0; i < currentTypingZone->nbCol; i++){
+    lcd.print('_'); 
+  }
+  changeTypingArea(nbTypingZone);
+}
+
+void resetCurrentTypingArea() {
+  for (int i = 0; i < nbTypingZone; i++) { // Looking for the current active area
+    if (typingZoneCollection[i]->active) {
+      resetTypingArea(i);
+      return;
+    }
+  }
+}
+
+// Init an area on the screen where the user will be able to dia numbers
+// Return the index where is stored the object created to manage this area
+// The created area is active by default
+int initTypingZone(int lineNumber, int firstCol, int nbCol) {
+  
+  typingZone * newTypingZone = new typingZone;
+  newTypingZone->lineNumber = lineNumber;
+  newTypingZone->firstCol = firstCol;
+  newTypingZone->nbCol = nbCol;
+  typingZoneCollection[nbTypingZone++] = newTypingZone;
+  
+  resetTypingArea(nbTypingZone);
+  
+  return nbTypingZone;
+}
+
+// Give a typed key as a parameter, process the typing area to keep everything up to date, and also update the screen
+void processTypingArea(char typedChar) {
+  if (typedChar < '0' || typedChar > '9') // If not a number, discare
+    return;
+  
+  for (int i = 0; i < nbTypingZone; i++) { // Looking for the current active area
+    typingZone * currentTypingZone = typingZoneCollection[i];
+    if (currentTypingZone->active) {
+      if (currentTypingZone->activeChar == currentTypingZone->nbCol) // If no free space left, discare
+        return;
+      
+      currentTypingZone->currentValue *= 10; // Shift the current value
+      currentTypingZone->currentValue += (typedChar - '0'); // Add the new value
+      
+      currentTypingZone->activeChar++;
+      if (currentTypingZone->activeChar == currentTypingZone->nbCol) // If we just typed in the last location, bring the cursor back one step
+        lcd.moveCursorLeft();
+        
+      return;
+    }
+  }
+}
+
+// Get the value in the typing specified area
+int getTypingAreaValue(int index) {
+  return typingZoneCollection[index]->currentValue;
+}
+
+
+void printFullScreen() {
+  lcd.home();
+  switch (currentState) {
+    case INIT:
+      lcd.print(LCD_MENU_INIT_1);
+      lcd.print(LCD_MENU_INIT_2);
+      lcd.print(LCD_MENU_INIT_3);
+      lcd.print(LCD_MENU_INIT_4);
+    break;
+     
+    case SETUP_PANNING:
+      lcd.print(LCD_MENU_INIT_1);
+      lcd.print(LCD_MENU_INIT_2);
+      lcd.print(LCD_MENU_INIT_3);
+      lcd.print(LCD_MENU_INIT_4);     
+    break;
+     
+    case SETUP_SHUTTER_DELAY:
+      lcd.print(LCD_MENU_INIT_1);
+      lcd.print(LCD_MENU_INIT_2);
+      lcd.print(LCD_MENU_INIT_3);
+      lcd.print(LCD_MENU_INIT_4);    
+    break;
+     
+    case RUNNING:
+      lcd.print("Nb photos: ");
+      lcd.print(nbPhotos);
+      lcd.setCursor(0, 1);
+      lcd.print("Nb steps: ");
+      lcd.print(nbSteps);
+      lcd.setCursor(0, 2);
+      lcd.print("Interval: ");
+      lcd.print(interval);
+      lcd.setCursor(0, 3);
+      lcd.print("                    ");
+    break;
+  }
+}
+
+// Refresh some computed values
+void refreshLiveData() {
+  double angle;
+  int nbSeconds, hours, minuts, seconds;
+  
+  if (currentState == SETUP_PANNING || currentState == SETUP_SHUTTER_DELAY) {
+    nbPhotos = getTypingAreaValue(nbPhotoTypingArea);
+    nbSteps = getTypingAreaValue(nbStepsTypingArea);
+  }
+
+  if (currentState == SETUP_PANNING) {
+    interval = getTypingAreaValue(intervalTypingArea);
+  }
+  
+  switch (currentState) {
+    case SETUP_PANNING:
+      angle = (360.00 / nbStepsInOnePanRevolution) * nbPhotos * nbSteps;
+
+      lcd.setCursor(13, 2);
+      lcd.print("       ");
+      
+      // Now write the computer angle
+      lcd.print(angle);
+      lcd.print("°");
+    break;
+     
+    case SETUP_SHUTTER_DELAY:
+      nbSeconds = interval * nbPhotos;
+      hours = nbSeconds/3600;
+      minuts = (nbSeconds%3600)/60;
+      seconds = nbSeconds%60;
+      
+      // Now write the computer time
+      lcd.setCursor(12, 1);
+      if (hours < 10)
+        lcd.print('0');
+      lcd.print(hours); 
+      
+      lcd.setCursor(15, 1);
+      if (minuts < 10)
+        lcd.print('0');
+      lcd.print(minuts);  
+     
+      lcd.setCursor(18, 1);
+      if (seconds < 10)
+        lcd.print('0');
+      lcd.print(seconds);  
+
+    break;
+    
+    case INIT:
+    case RUNNING:
+    
+    break;
+  }
+}
+
+// TODO
+void runPanDemo() {
+  panning.runToNewPosition(1 * (panningDirection * -1));
+}
+
+// TODO
+void runAtSpeedDemo(int speedRenderingInFPS) {
+  panning.runToNewPosition(1 * (panningDirection * -1));
+}
+
+// TODO
+void progressBar() {
+  static bool firstRun = true;
+  
+  if (firstRun) {
+    lcd.setCursor(0, 3);
+    lcd.print("|=                 |");
+    lcd.setCursor(1, 3);
+    firstRun = false;
+  } else {
+    
+  }
+}
+
+
+void loop() {
+  
+  //////////////////////////////
+  // Get inputs
+  //////////////////////////////
+  keyPressed = keypad.getKey();
+
+
+  //////////////////////////////
+  // Process
+  //////////////////////////////
+  if (keyPressed != NO_KEY){
+    Serial.print("[Keypad] : ");
+    Serial.println(keyPressed);
+    
+    if (currentState == SETUP_PANNING || currentState == SETUP_SHUTTER_DELAY)
+      processTypingArea(keyPressed);
+      refreshLiveData();
+  }
+  
+  switch (currentState) {
+    case INIT:
+    
+      // When target is reached
+      if (panning.distanceToGo() == 0) { 
+        Serial.println("[PanningMotor] Target reached");
+        if (keyPressed == '4')
+          panning.move(200);
+        if (keyPressed == '6')
+          panning.move(-200);
+      
+        if (keyPressed == 'A')
+          panningDirection = false;
+        if (keyPressed == 'B') 
+          panningDirection = true;
+        
+        if (keyPressed == 'A' || keyPressed == 'B') {
+          currentState = SETUP_PANNING;
+          printFullScreen();
+          nbStepsTypingArea = initTypingZone(1, 14, 5);
+          nbPhotoTypingArea = initTypingZone(0, 15, 5);
+        }
+      }
+        
+    break;
+     
+    case SETUP_PANNING:
+    
+      if (keyPressed == 'A')
+        changeTypingArea(nbPhotoTypingArea);
+      if (keyPressed == 'B') 
+        changeTypingArea(nbStepsTypingArea);
+        
+      if (keyPressed == 'C') 
+        resetCurrentTypingArea();
+
+      if (keyPressed == 'D') 
+        runPanDemo();
+        
+      if (keyPressed == '#') { 
+        currentState = SETUP_SHUTTER_DELAY;
+        printFullScreen();
+        intervalTypingArea = initTypingZone(0, 16, 4);
+      }
+      
+    break;
+     
+    case SETUP_SHUTTER_DELAY:
+
+      if (keyPressed == 'A')
+        runAtSpeedDemo(20);
+      if (keyPressed == 'B') 
+        runAtSpeedDemo(25);
+      if (keyPressed == 'C') 
+        runAtSpeedDemo(30);
+        
+      if (keyPressed == 'D') 
+        resetCurrentTypingArea();
+        
+      if (keyPressed == '#') { 
+        currentState = RUNNING;
+        printFullScreen();
+        changeTypingArea(-1);
+      }     
+    break;
+     
+    case RUNNING: // TODO
+      progressBar();     
+    break;
+  }
+  
+  //////////////////////////////
+  // Act on outputs
+  //////////////////////////////
   panning.run(); // do one step if required
   
 }
