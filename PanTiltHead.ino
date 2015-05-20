@@ -3,6 +3,7 @@
 #include <Wire.h> 
 #include <LiquidCrystal_I2C.h>
 #include <Keypad.h>
+#include <TimerOne.h>
 
 
 #define nbStepsInOnePanRevolution 4096 // To Be Updated
@@ -13,17 +14,22 @@
 #define LCD_MENU_INIT_1 "A: Pan to the right "
 #define LCD_MENU_INIT_2 "B: Pan to the left  "
 #define LCD_MENU_INIT_3 "Manual moves :      "
-#define LCD_MENU_INIT_4 "4: Left 6: Right    "
+#define LCD_MENU_INIT_4 "<-- 4  5:Home  6 -->"
 
 #define LCD_MENU_SETUP_PANNING_1 "A: Nb photos : xxxxx"
 #define LCD_MENU_SETUP_PANNING_2 "B: Nb steps : xxxxx "
 #define LCD_MENU_SETUP_PANNING_3 "Full angle : xxx.xx°"
 #define LCD_MENU_SETUP_PANNING_4 "C:Del  D:Demo   #:OK"
 
-#define LCD_MENU_SETUP_SHUTTER_DELAY_1 "Interval in s : xxxx"
-#define LCD_MENU_SETUP_SHUTTER_DELAY_2 "Total time  xx:xx:xx"
-#define LCD_MENU_SETUP_SHUTTER_DELAY_3 "Demo: A:20 B:25 C:30"
-#define LCD_MENU_SETUP_SHUTTER_DELAY_4 "D:Del           #:GO"
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_1 "Interval in s : xxxx"
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_2 "Total time  xx:xx:xx"
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_3 "Demo: A:20 B:25 C:30"
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_4 "  D:Del       #:OK  "
+
+#define LCD_MENU_SETUP_SHUTTER_1 "Shutter in s : xxxxx"
+#define LCD_MENU_SETUP_SHUTTER_2 "                    "
+#define LCD_MENU_SETUP_SHUTTER_3 "  A:Del       #:GO  "
+#define LCD_MENU_SETUP_SHUTTER_4 "                    "
 
 
 // Panning Motor pin definitions
@@ -53,7 +59,7 @@ LiquidCrystal_I2C lcd(LCD_DEVICEID);  // Set the LCD I2C address
 
 char keyPressed = NO_KEY;
 
-enum state { INIT, SETUP_PANNING, SETUP_SHUTTER_DELAY, RUNNING };
+enum state { INIT, SETUP_PANNING, SETUP_INTERSHOT_DELAY, SETUP_SHUTTER, RUNNING_PRE_WAIT, RUNNING_SHUTTER_RELEASE, RUNNING_POST_WAIT, RUNNING_MOVE };
 state currentState = INIT;
 
 
@@ -70,16 +76,25 @@ int nbTypingZone = 0;
 
 bool panningDirection;
 
-int nbPhotoTypingArea;
-int nbStepsTypingArea;
-int intervalTypingArea;
-int nbPhotos, nbSteps, interval;
+int nbPhotoTypingArea, nbStepsTypingArea, intervalTypingArea, shutterspeedTypingArea;
+int nbPhotos, nbSteps, interval, shutterspeed;
+
+long waitCounter100ms;
+
+
+void timer100msInterrupt() {
+  waitCounter100ms--;
+}
 
 
 void setup() {
   Serial.begin(9600);
-
-  panning.setMaxSpeed(1000.0);
+  
+  Timer1.initialize(100000); // Init the timer 1 to a 100ms period
+  Timer1.stop();
+  Timer1.attachInterrupt(timer100msInterrupt);
+  
+  panning.setMaxSpeed(2000.0);
   panning.setAcceleration(100.0); // acceleration/deceleration rate
   
   lcd.begin(20,4);               // initialize a 20x4 characters lcd 
@@ -183,20 +198,27 @@ void printFullScreen() {
     break;
      
     case SETUP_PANNING:
-      lcd.print(LCD_MENU_INIT_1);
-      lcd.print(LCD_MENU_INIT_2);
-      lcd.print(LCD_MENU_INIT_3);
-      lcd.print(LCD_MENU_INIT_4);     
+      lcd.print(LCD_MENU_SETUP_PANNING_1);
+      lcd.print(LCD_MENU_SETUP_PANNING_2);
+      lcd.print(LCD_MENU_SETUP_PANNING_3);
+      lcd.print(LCD_MENU_SETUP_PANNING_4);     
     break;
      
-    case SETUP_SHUTTER_DELAY:
-      lcd.print(LCD_MENU_INIT_1);
-      lcd.print(LCD_MENU_INIT_2);
-      lcd.print(LCD_MENU_INIT_3);
-      lcd.print(LCD_MENU_INIT_4);    
+    case SETUP_INTERSHOT_DELAY:
+      lcd.print(LCD_MENU_SETUP_INTERSHOT_DELAY_1);
+      lcd.print(LCD_MENU_SETUP_INTERSHOT_DELAY_2);
+      lcd.print(LCD_MENU_SETUP_INTERSHOT_DELAY_3);
+      lcd.print(LCD_MENU_SETUP_INTERSHOT_DELAY_4);    
     break;
-     
-    case RUNNING:
+    
+    case SETUP_SHUTTER:
+      lcd.print(LCD_MENU_SETUP_SHUTTER_1);
+      lcd.print(LCD_MENU_SETUP_SHUTTER_2);
+      lcd.print(LCD_MENU_SETUP_SHUTTER_3);
+      lcd.print(LCD_MENU_SETUP_SHUTTER_4);    
+    break;
+
+    case RUNNING_PRE_WAIT:
       lcd.print("Nb photos: ");
       lcd.print(nbPhotos);
       lcd.setCursor(0, 1);
@@ -205,8 +227,9 @@ void printFullScreen() {
       lcd.setCursor(0, 2);
       lcd.print("Interval: ");
       lcd.print(interval);
-      lcd.setCursor(0, 3);
-      lcd.print("                    ");
+    break;
+    
+    default:
     break;
   }
 }
@@ -216,17 +239,11 @@ void refreshLiveData() {
   double angle;
   int nbSeconds, hours, minuts, seconds;
   
-  if (currentState == SETUP_PANNING || currentState == SETUP_SHUTTER_DELAY) {
-    nbPhotos = getTypingAreaValue(nbPhotoTypingArea);
-    nbSteps = getTypingAreaValue(nbStepsTypingArea);
-  }
-
-  if (currentState == SETUP_PANNING) {
-    interval = getTypingAreaValue(intervalTypingArea);
-  }
-  
   switch (currentState) {
     case SETUP_PANNING:
+      nbPhotos = getTypingAreaValue(nbPhotoTypingArea);
+      nbSteps = getTypingAreaValue(nbStepsTypingArea);
+    
       angle = (360.00 / nbStepsInOnePanRevolution) * nbPhotos * nbSteps;
 
       lcd.setCursor(13, 2);
@@ -237,7 +254,9 @@ void refreshLiveData() {
       lcd.print("°");
     break;
      
-    case SETUP_SHUTTER_DELAY:
+    case SETUP_INTERSHOT_DELAY:
+      interval = getTypingAreaValue(intervalTypingArea);
+      
       nbSeconds = interval * nbPhotos;
       hours = nbSeconds/3600;
       minuts = (nbSeconds%3600)/60;
@@ -261,9 +280,11 @@ void refreshLiveData() {
 
     break;
     
-    case INIT:
-    case RUNNING:
+    case SETUP_SHUTTER:
+      shutterspeed = getTypingAreaValue(shutterspeedTypingArea);
+    break;
     
+    default:
     break;
   }
 }
@@ -278,18 +299,38 @@ void runAtSpeedDemo(int speedRenderingInFPS) {
   panning.runToNewPosition(1 * (panningDirection * -1));
 }
 
-// TODO
-void progressBar() {
-  static bool firstRun = true;
+void progressBar(bool init = false) {
+  static int increment = 0;
+  static int stage = 0;
+  static int nbIncrementByStage;
   
-  if (firstRun) {
+  increment++;
+  
+  if (init) {
     lcd.setCursor(0, 3);
     lcd.print("|=                 |");
     lcd.setCursor(1, 3);
-    firstRun = false;
-  } else {
-    
+    nbIncrementByStage = nbPhotos/17;
+  } else if (increment >= nbIncrementByStage) {
+    stage++;
+    increment = 0;
+    lcd.print("=="); // Yes 2 of them, because the cursor is over the previous one, so we need to overwite it and print a new one
+    lcd.moveCursorLeft(); // And then go back one step to have the last one flashing
+    nbIncrementByStage = nbPhotos/(17-stage);    
   }
+}
+
+// TODO
+void releaseShutter() {
+  
+}
+
+// When everything is done, cleanup everything
+void cleanup() {
+  for (int i = 0; i < nbTypingZone; i++) 
+    delete(typingZoneCollection[i]);
+  
+  nbTypingZone = 0;
 }
 
 
@@ -308,9 +349,10 @@ void loop() {
     Serial.print("[Keypad] : ");
     Serial.println(keyPressed);
     
-    if (currentState == SETUP_PANNING || currentState == SETUP_SHUTTER_DELAY)
+    if (currentState == SETUP_PANNING || currentState == SETUP_INTERSHOT_DELAY || currentState == SETUP_SHUTTER) {
       processTypingArea(keyPressed);
       refreshLiveData();
+    }
   }
   
   switch (currentState) {
@@ -319,17 +361,20 @@ void loop() {
       // When target is reached
       if (panning.distanceToGo() == 0) { 
         Serial.println("[PanningMotor] Target reached");
-        if (keyPressed == '4')
+        if (keyPressed == '4') // Left
           panning.move(200);
-        if (keyPressed == '6')
+        if (keyPressed == '6') // Right
           panning.move(-200);
-      
+        if (keyPressed == '5') // Home
+          panning.moveTo(0);
+  
         if (keyPressed == 'A')
           panningDirection = false;
         if (keyPressed == 'B') 
           panningDirection = true;
         
         if (keyPressed == 'A' || keyPressed == 'B') {
+          panning.setCurrentPosition(0); // Here is the new home position
           currentState = SETUP_PANNING;
           printFullScreen();
           nbStepsTypingArea = initTypingZone(1, 14, 5);
@@ -351,16 +396,16 @@ void loop() {
 
       if (keyPressed == 'D') 
         runPanDemo();
-        
+      
       if (keyPressed == '#') { 
-        currentState = SETUP_SHUTTER_DELAY;
+        currentState = SETUP_INTERSHOT_DELAY;
         printFullScreen();
         intervalTypingArea = initTypingZone(0, 16, 4);
       }
       
     break;
      
-    case SETUP_SHUTTER_DELAY:
+    case SETUP_INTERSHOT_DELAY:
 
       if (keyPressed == 'A')
         runAtSpeedDemo(20);
@@ -373,15 +418,70 @@ void loop() {
         resetCurrentTypingArea();
         
       if (keyPressed == '#') { 
-        currentState = RUNNING;
+        currentState = SETUP_SHUTTER;
         printFullScreen();
-        changeTypingArea(-1);
+        shutterspeedTypingArea = initTypingZone(0, 15, 5);
       }     
     break;
-     
-    case RUNNING: // TODO
-      progressBar();     
+
+    case SETUP_SHUTTER:
+      if (keyPressed == 'A') 
+        resetCurrentTypingArea();
+        
+      if (keyPressed == '#') { 
+        currentState = RUNNING_PRE_WAIT;
+        printFullScreen();
+        progressBar(true); // True means init of the progress bar
+        changeTypingArea(-1);
+        shutterspeed++; // Adding 1 second to the post shutter release wait
+        waitCounter100ms = 10; // This is just a 1 second initial delay before taking the first shot
+        Timer1.start();
+      }
     break;
+    
+    case RUNNING_PRE_WAIT:
+      if (waitCounter100ms <= 0)
+        currentState = RUNNING_SHUTTER_RELEASE;
+    break;
+
+    case RUNNING_SHUTTER_RELEASE:
+      releaseShutter();
+      nbPhotos--;
+      currentState = RUNNING_POST_WAIT;
+      // Need to disable the timer to avoid concurency issue over waitCounter100ms
+      Timer1.stop();
+      waitCounter100ms += (shutterspeed*10);
+      // Enable timer
+      Timer1.resume();
+    break;
+
+    case RUNNING_POST_WAIT:
+      if (waitCounter100ms <= 0) {
+        if (nbPhotos <= 0) { // End
+          Timer1.stop();
+          cleanup();
+          panning.moveTo(0); // Home
+          currentState = INIT;
+          printFullScreen();
+        } else {
+          currentState = RUNNING_MOVE;
+          panning.move(nbSteps * (panningDirection * -1));
+        }
+      }
+    break;
+
+    case RUNNING_MOVE:
+      if (panning.distanceToGo() == 0) { 
+        currentState = RUNNING_PRE_WAIT;
+        progressBar();
+        // Need to disable the timer to avoid concurency issue over waitCounter100ms
+        Timer1.stop();
+        waitCounter100ms += ((interval-shutterspeed)*10);
+        // Enable timer
+        Timer1.resume();
+      }
+    break;
+    
   }
   
   //////////////////////////////
@@ -405,6 +505,6 @@ void loop() {
 //void AccelStepper::runToPosition()	
 //Blocking, go to the target, and leave
 
-//void AccelStepper::runToNewPosition(long position)
+//void AccelStepper::runToNewPosition(long absolut)
 //Blocking, go to the given absolut position, and leave
 
