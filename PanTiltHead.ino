@@ -9,22 +9,27 @@
 #define nbStepsInOnePanRevolution 4096 // To Be Updated
 
 #define LCD_DEVICEID 0x20
-// Connecter to I2C: 4 (SDA) and 5 (SCL) on Arduino board
+// Connecter to I2C: A4 (SDA) and A5 (SCL) on Arduino board
 
 #define LCD_MENU_INIT_1 "A: Pan to the right "
 #define LCD_MENU_INIT_2 "B: Pan to the left  "
 #define LCD_MENU_INIT_3 "Manual moves :      "
 #define LCD_MENU_INIT_4 "<-- 4  5:Home  6 -->"
 
-#define LCD_MENU_SETUP_PANNING_1 "A: Nb photos : xxxxx"
-#define LCD_MENU_SETUP_PANNING_2 "B: Nb steps : xxxxx "
-#define LCD_MENU_SETUP_PANNING_3 "Full angle : xxx.xx°"
-#define LCD_MENU_SETUP_PANNING_4 "C:Del  D:Demo   #:OK"
+#define LCD_MENU_SETUP_NBSHOT_1 "Nb photos : xxxxxx  "
+#define LCD_MENU_SETUP_NBSHOT_2 "Final at 25fps: xxxx"
+#define LCD_MENU_SETUP_NBSHOT_3 "                    "
+#define LCD_MENU_SETUP_NBSHOT_4 "  A:Del       #:OK  "
+
+#define LCD_MENU_SETUP_PANNING_1 "Nb steps : xxxxx    "
+#define LCD_MENU_SETUP_PANNING_2 "Full angle : xxx.xx°"
+#define LCD_MENU_SETUP_PANNING_3 "  B:Demo            "
+#define LCD_MENU_SETUP_PANNING_4 "  A:Del       #:OK  "
 
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_1 "Interval in s : xxxx"
-#define LCD_MENU_SETUP_INTERSHOT_DELAY_2 "Total time  xx:xx:xx"
-#define LCD_MENU_SETUP_INTERSHOT_DELAY_3 "Demo: A:20 B:25 C:30"
-#define LCD_MENU_SETUP_INTERSHOT_DELAY_4 "  D:Del       #:OK  "
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_2 "Total time: xx:xx:xx"
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_3 "                    "
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_4 "  A:Del       #:OK  "
 
 #define LCD_MENU_SETUP_SHUTTER_1 "Shutter in s : xxxxx"
 #define LCD_MENU_SETUP_SHUTTER_2 "                    "
@@ -59,7 +64,7 @@ LiquidCrystal_I2C lcd(LCD_DEVICEID);  // Set the LCD I2C address
 
 char keyPressed = NO_KEY;
 
-enum state { INIT, SETUP_PANNING, SETUP_INTERSHOT_DELAY, SETUP_SHUTTER, RUNNING_PRE_WAIT, RUNNING_SHUTTER_RELEASE, RUNNING_POST_WAIT, RUNNING_MOVE };
+enum state { INIT, SETUP_NBSHOT, SETUP_PANNING, SETUP_INTERSHOT_DELAY, SETUP_SHUTTER, RUNNING_PRE_WAIT, RUNNING_SHUTTER_RELEASE, RUNNING_POST_WAIT, RUNNING_MOVE };
 state currentState = INIT;
 
 
@@ -196,6 +201,13 @@ void printFullScreen() {
       lcd.print(LCD_MENU_INIT_3);
       lcd.print(LCD_MENU_INIT_4);
     break;
+
+    case SETUP_NBSHOT:
+      lcd.print(LCD_MENU_SETUP_NBSHOT_1);
+      lcd.print(LCD_MENU_SETUP_NBSHOT_2);
+      lcd.print(LCD_MENU_SETUP_NBSHOT_3);
+      lcd.print(LCD_MENU_SETUP_NBSHOT_4);     
+    break;
      
     case SETUP_PANNING:
       lcd.print(LCD_MENU_SETUP_PANNING_1);
@@ -236,18 +248,30 @@ void printFullScreen() {
 
 // Refresh some computed values
 void refreshLiveData() {
-  double angle;
+  double angle, finalAt25fps;
   int nbSeconds, hours, minuts, seconds;
   
   switch (currentState) {
-    case SETUP_PANNING:
+    
+    case SETUP_NBSHOT:
       nbPhotos = getTypingAreaValue(nbPhotoTypingArea);
+      finalAt25fps = nbPhotos / 25.0;
+      
+      lcd.setCursor(16, 1);
+      lcd.print("    ");
+      lcd.setCursor(16, 1);
+
+      lcd.print(finalAt25fps);
+    break;
+    
+    case SETUP_PANNING:
       nbSteps = getTypingAreaValue(nbStepsTypingArea);
     
       angle = (360.00 / nbStepsInOnePanRevolution) * nbPhotos * nbSteps;
 
-      lcd.setCursor(13, 2);
+      lcd.setCursor(13, 1);
       lcd.print("       ");
+      lcd.setCursor(13, 1);
       
       // Now write the computer angle
       lcd.print(angle);
@@ -291,11 +315,6 @@ void refreshLiveData() {
 
 // TODO
 void runPanDemo() {
-  panning.runToNewPosition(1 * (panningDirection * -1));
-}
-
-// TODO
-void runAtSpeedDemo(int speedRenderingInFPS) {
   panning.runToNewPosition(1 * (panningDirection * -1));
 }
 
@@ -349,9 +368,17 @@ void loop() {
     Serial.print("[Keypad] : ");
     Serial.println(keyPressed);
     
-    if (currentState == SETUP_PANNING || currentState == SETUP_INTERSHOT_DELAY || currentState == SETUP_SHUTTER) {
-      processTypingArea(keyPressed);
-      refreshLiveData();
+    if (currentState == SETUP_NBSHOT 
+        || currentState == SETUP_PANNING 
+        || currentState == SETUP_INTERSHOT_DELAY 
+        || currentState == SETUP_SHUTTER) {
+          
+      if (keyPressed == 'A') 
+        resetCurrentTypingArea();
+      else {
+        processTypingArea(keyPressed);
+        refreshLiveData();
+      }
     }
   }
   
@@ -360,7 +387,6 @@ void loop() {
     
       // When target is reached
       if (panning.distanceToGo() == 0) { 
-        Serial.println("[PanningMotor] Target reached");
         if (keyPressed == '4') // Left
           panning.move(200);
         if (keyPressed == '6') // Right
@@ -375,26 +401,27 @@ void loop() {
         
         if (keyPressed == 'A' || keyPressed == 'B') {
           panning.setCurrentPosition(0); // Here is the new home position
-          currentState = SETUP_PANNING;
+          currentState = SETUP_NBSHOT;
           printFullScreen();
-          nbStepsTypingArea = initTypingZone(1, 14, 5);
-          nbPhotoTypingArea = initTypingZone(0, 15, 5);
+          nbPhotoTypingArea = initTypingZone(0, 12, 6);
         }
       }
         
     break;
-     
-    case SETUP_PANNING:
     
-      if (keyPressed == 'A')
-        changeTypingArea(nbPhotoTypingArea);
-      if (keyPressed == 'B') 
-        changeTypingArea(nbStepsTypingArea);
-        
-      if (keyPressed == 'C') 
-        resetCurrentTypingArea();
+    case SETUP_NBSHOT:
 
-      if (keyPressed == 'D') 
+      if (keyPressed == '#') {
+        currentState = SETUP_PANNING;
+        printFullScreen();
+        nbStepsTypingArea = initTypingZone(0, 11, 5);
+      }
+
+    break;
+    
+    case SETUP_PANNING:
+        
+      if (keyPressed == 'B') 
         runPanDemo();
       
       if (keyPressed == '#') { 
@@ -406,16 +433,6 @@ void loop() {
     break;
      
     case SETUP_INTERSHOT_DELAY:
-
-      if (keyPressed == 'A')
-        runAtSpeedDemo(20);
-      if (keyPressed == 'B') 
-        runAtSpeedDemo(25);
-      if (keyPressed == 'C') 
-        runAtSpeedDemo(30);
-        
-      if (keyPressed == 'D') 
-        resetCurrentTypingArea();
         
       if (keyPressed == '#') { 
         currentState = SETUP_SHUTTER;
@@ -425,9 +442,7 @@ void loop() {
     break;
 
     case SETUP_SHUTTER:
-      if (keyPressed == 'A') 
-        resetCurrentTypingArea();
-        
+
       if (keyPressed == '#') { 
         currentState = RUNNING_PRE_WAIT;
         printFullScreen();
