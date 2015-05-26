@@ -8,6 +8,8 @@
 
 #define nbStepsInOnePanRevolution 4096 // To Be Updated
 
+#define shutterReleasePin A0
+
 #define LCD_DEVICEID 0x20
 // Connecter to I2C: A4 (SDA) and A5 (SCL) on Arduino board
 
@@ -94,6 +96,9 @@ void timer100msInterrupt() {
 
 void setup() {
   Serial.begin(9600);
+  
+  pinMode(shutterReleasePin, OUTPUT);
+  digitalWrite(shutterReleasePin, LOW);
   
   Timer1.initialize(100000); // Init the timer 1 to a 100ms period
   Timer1.stop();
@@ -339,10 +344,13 @@ void progressBar(bool init = false) {
   }
 }
 
-// TODO
+
 void releaseShutter() {
-  
+  digitalWrite(shutterReleasePin, HIGH);
+  delay(70);
+  digitalWrite(shutterReleasePin, LOW);
 }
+
 
 // When everything is done, cleanup everything
 void cleanup() {
@@ -358,8 +366,13 @@ void loop() {
   //////////////////////////////
   // Get inputs
   //////////////////////////////
-  keyPressed = keypad.getKey();
-
+  if (currentState == INIT
+      || currentState == SETUP_NBSHOT 
+      || currentState == SETUP_PANNING 
+      || currentState == SETUP_INTERSHOT_DELAY 
+      || currentState == SETUP_SHUTTER) {
+    keyPressed = keypad.getKey();
+  }
 
   //////////////////////////////
   // Process
@@ -445,6 +458,7 @@ void loop() {
 
       if (keyPressed == '#') { 
         currentState = RUNNING_PRE_WAIT;
+        keyPressed = NO_KEY;
         printFullScreen();
         progressBar(true); // True means init of the progress bar
         changeTypingArea(-1);
