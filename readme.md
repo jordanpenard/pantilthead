@@ -7,6 +7,7 @@ Most/all of the stuff used is the cheapest things that you can easily find on eb
 * Standard 20x4 characters LCD
 * Serial Interface Board Module for LCD (This allow to control the LCD via I2C)
 * 4x4 Keypad
+* 2N2222 transistor with a 10k resistor for the shutter release (with a 2.5mm jack to connect to the camera)
 * Arduino Uno
 
 
