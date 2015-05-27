@@ -35,8 +35,13 @@
 
 #define LCD_MENU_SETUP_SHUTTER_1 "Shutter in s : xxxxx"
 #define LCD_MENU_SETUP_SHUTTER_2 "                    "
-#define LCD_MENU_SETUP_SHUTTER_3 "  A:Del       #:GO  "
+#define LCD_MENU_SETUP_SHUTTER_3 "  A:Del       #:OK  "
 #define LCD_MENU_SETUP_SHUTTER_4 "                    "
+
+#define LCD_MENU_READY_TO_GO_1 "                    "
+#define LCD_MENU_READY_TO_GO_2 "      Ready ?       "
+#define LCD_MENU_READY_TO_GO_3 "      # : GO        "
+#define LCD_MENU_READY_TO_GO_4 "                    "
 
 
 // Panning Motor pin definitions
@@ -66,7 +71,7 @@ LiquidCrystal_I2C lcd(LCD_DEVICEID);  // Set the LCD I2C address
 
 char keyPressed = NO_KEY;
 
-enum state { INIT, SETUP_NBSHOT, SETUP_PANNING, SETUP_INTERSHOT_DELAY, SETUP_SHUTTER, RUNNING_PRE_WAIT, RUNNING_SHUTTER_RELEASE, RUNNING_POST_WAIT, RUNNING_MOVE };
+enum state { INIT, SETUP_NBSHOT, SETUP_PANNING, SETUP_INTERSHOT_DELAY, SETUP_SHUTTER, READY_TO_GO, RUNNING_PRE_WAIT, RUNNING_SHUTTER_RELEASE, RUNNING_POST_WAIT, RUNNING_MOVE };
 state currentState = INIT;
 void changeState(state newState); // I have no idea why I need to do that, but it's required. Maybe something linked to the enum type
 
@@ -237,6 +242,13 @@ void printFullScreen() {
       lcd.print(LCD_MENU_SETUP_SHUTTER_4);    
     break;
 
+    case READY_TO_GO:
+      lcd.print(LCD_MENU_READY_TO_GO_1);
+      lcd.print(LCD_MENU_READY_TO_GO_2);
+      lcd.print(LCD_MENU_READY_TO_GO_3);
+      lcd.print(LCD_MENU_READY_TO_GO_4);     
+    break;
+    
     case RUNNING_PRE_WAIT:
       lcd.print("Nb photos: ");
       lcd.print(nbPhotos);
@@ -405,6 +417,10 @@ void changeState(state newState) {
       shutterspeedTypingArea = initTypingZone(0, 15, 5);
     break;
 
+    case READY_TO_GO:
+      changeTypingArea(-1); // Disable typing area
+    break;
+    
     case RUNNING_PRE_WAIT:
       if (prevState == RUNNING_MOVE) { // Looping again n again
         progressBar();
@@ -417,7 +433,6 @@ void changeState(state newState) {
       } else { // First shot
         keyPressed = NO_KEY;
         progressBar(true); // True means init of the progress bar
-        changeTypingArea(-1); // Disable typing area
         if (noPanning)
           waitCounter100ms = (interval*10);
         else {
@@ -450,7 +465,8 @@ void loop() {
       || currentState == SETUP_NBSHOT 
       || currentState == SETUP_PANNING 
       || currentState == SETUP_INTERSHOT_DELAY 
-      || currentState == SETUP_SHUTTER) {
+      || currentState == SETUP_SHUTTER
+      || currentState == READY_TO_GO) {
     keyPressed = keypad.getKey();
   }
 
@@ -520,14 +536,19 @@ void loop() {
     case SETUP_INTERSHOT_DELAY:
       if (keyPressed == '#') 
         if (noPanning)
-          changeState(RUNNING_PRE_WAIT);
+          changeState(READY_TO_GO);
         else
           changeState(SETUP_SHUTTER);
     break;
 
     case SETUP_SHUTTER:
       if (keyPressed == '#') 
-        changeState(RUNNING_PRE_WAIT);
+        changeState(READY_TO_GO);
+    break;
+    
+    case READY_TO_GO:
+      if (keyPressed == '#') 
+        changeState(RUNNING_PRE_WAIT);    
     break;
     
     case RUNNING_PRE_WAIT:
