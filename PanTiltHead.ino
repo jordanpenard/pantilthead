@@ -68,6 +68,7 @@ char keyPressed = NO_KEY;
 
 enum state { INIT, SETUP_NBSHOT, SETUP_PANNING, SETUP_INTERSHOT_DELAY, SETUP_SHUTTER, RUNNING_PRE_WAIT, RUNNING_SHUTTER_RELEASE, RUNNING_POST_WAIT, RUNNING_MOVE };
 state currentState = INIT;
+void changeState(state newState); // I have no idea why I need to do that, but it's required. Maybe something linked to the enum type
 
 
 struct typingZone {
@@ -361,6 +362,74 @@ void cleanup() {
 }
 
 
+// Moving from one state to another one
+// This is doing all the settings for the new state
+void changeState(state newState) {
+  state prevState = currentState; // backup the previous state
+  currentState = newState;
+  
+  if (newState == INIT
+      || newState == SETUP_NBSHOT 
+      || newState == SETUP_PANNING 
+      || newState == SETUP_INTERSHOT_DELAY 
+      || newState == SETUP_SHUTTER
+      || (newState == RUNNING_PRE_WAIT && prevState == SETUP_SHUTTER)) {
+    printFullScreen();
+  }
+      
+  switch (currentState) {
+    case INIT:
+      Timer1.stop();
+      cleanup();
+      panning.moveTo(0); // Home
+    break;
+    
+    case SETUP_NBSHOT:
+      panning.setCurrentPosition(0); // Here is the new home position
+      nbPhotoTypingArea = initTypingZone(0, 12, 6);
+    break;
+    
+    case SETUP_PANNING:
+      nbStepsTypingArea = initTypingZone(0, 11, 5);
+    break;
+    
+    case SETUP_INTERSHOT_DELAY:
+      intervalTypingArea = initTypingZone(0, 16, 4);
+    break;
+    
+    case SETUP_SHUTTER:
+      shutterspeedTypingArea = initTypingZone(0, 15, 5);
+    break;
+
+    case RUNNING_PRE_WAIT:
+      if (prevState == RUNNING_MOVE) { // Looping again n again
+        progressBar();
+        Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
+        waitCounter100ms += ((interval-shutterspeed)*10);
+        Timer1.resume(); // Enable timer
+      } else { // First shot
+        keyPressed = NO_KEY;
+        progressBar(true); // True means init of the progress bar
+        changeTypingArea(-1); // Disable typing area
+        shutterspeed++; // Adding 1 second to the post shutter release wait
+        waitCounter100ms = 10; // This is just a 1 second initial delay before taking the first shot
+        Timer1.start();
+      }
+    break;   
+    
+    case RUNNING_POST_WAIT:
+      Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
+      waitCounter100ms += (shutterspeed*10);
+      Timer1.resume(); // Enable timer
+    break; 
+    
+    case RUNNING_MOVE:
+      panning.move(nbSteps * (panningDirection * -1));
+    break;
+  }
+}
+
+
 void loop() {
   
   //////////////////////////////
@@ -388,7 +457,7 @@ void loop() {
           
       if (keyPressed == 'A') 
         resetCurrentTypingArea();
-      else {
+      else if (keyPressed >= '0' && keyPressed <= '9') {
         processTypingArea(keyPressed);
         refreshLiveData();
       }
@@ -396,8 +465,8 @@ void loop() {
   }
   
   switch (currentState) {
+
     case INIT:
-    
       // When target is reached
       if (panning.distanceToGo() == 0) { 
         if (keyPressed == '4') // Left
@@ -412,103 +481,57 @@ void loop() {
         if (keyPressed == 'B') 
           panningDirection = true;
         
-        if (keyPressed == 'A' || keyPressed == 'B') {
-          panning.setCurrentPosition(0); // Here is the new home position
-          currentState = SETUP_NBSHOT;
-          printFullScreen();
-          nbPhotoTypingArea = initTypingZone(0, 12, 6);
-        }
+        if (keyPressed == 'A' || keyPressed == 'B') 
+          changeState(SETUP_NBSHOT);
       }
-        
     break;
     
     case SETUP_NBSHOT:
-
-      if (keyPressed == '#') {
-        currentState = SETUP_PANNING;
-        printFullScreen();
-        nbStepsTypingArea = initTypingZone(0, 11, 5);
-      }
-
+      if (keyPressed == '#') 
+        changeState(SETUP_PANNING);
     break;
     
     case SETUP_PANNING:
-        
       if (keyPressed == 'B') 
         runPanDemo();
-      
-      if (keyPressed == '#') { 
-        currentState = SETUP_INTERSHOT_DELAY;
-        printFullScreen();
-        intervalTypingArea = initTypingZone(0, 16, 4);
-      }
-      
+      if (keyPressed == '#') 
+        changeState(SETUP_INTERSHOT_DELAY);
     break;
      
     case SETUP_INTERSHOT_DELAY:
-        
-      if (keyPressed == '#') { 
-        currentState = SETUP_SHUTTER;
-        printFullScreen();
-        shutterspeedTypingArea = initTypingZone(0, 15, 5);
-      }     
+      if (keyPressed == '#') 
+        changeState(SETUP_SHUTTER);
     break;
 
     case SETUP_SHUTTER:
-
-      if (keyPressed == '#') { 
-        currentState = RUNNING_PRE_WAIT;
-        keyPressed = NO_KEY;
-        printFullScreen();
-        progressBar(true); // True means init of the progress bar
-        changeTypingArea(-1);
-        shutterspeed++; // Adding 1 second to the post shutter release wait
-        waitCounter100ms = 10; // This is just a 1 second initial delay before taking the first shot
-        Timer1.start();
-      }
+      if (keyPressed == '#') 
+        changeState(RUNNING_PRE_WAIT);
     break;
     
     case RUNNING_PRE_WAIT:
       if (waitCounter100ms <= 0)
-        currentState = RUNNING_SHUTTER_RELEASE;
+        changeState(RUNNING_SHUTTER_RELEASE);
     break;
 
     case RUNNING_SHUTTER_RELEASE:
       releaseShutter();
       nbPhotos--;
-      currentState = RUNNING_POST_WAIT;
-      // Need to disable the timer to avoid concurency issue over waitCounter100ms
-      Timer1.stop();
-      waitCounter100ms += (shutterspeed*10);
-      // Enable timer
-      Timer1.resume();
+      changeState(RUNNING_POST_WAIT);
     break;
 
     case RUNNING_POST_WAIT:
       if (waitCounter100ms <= 0) {
-        if (nbPhotos <= 0) { // End
-          Timer1.stop();
-          cleanup();
-          panning.moveTo(0); // Home
-          currentState = INIT;
-          printFullScreen();
-        } else {
-          currentState = RUNNING_MOVE;
-          panning.move(nbSteps * (panningDirection * -1));
+        if (nbPhotos <= 0) // End
+          changeState(INIT);
+        else {
+          changeState(RUNNING_MOVE);
         }
       }
     break;
 
     case RUNNING_MOVE:
-      if (panning.distanceToGo() == 0) { 
-        currentState = RUNNING_PRE_WAIT;
-        progressBar();
-        // Need to disable the timer to avoid concurency issue over waitCounter100ms
-        Timer1.stop();
-        waitCounter100ms += ((interval-shutterspeed)*10);
-        // Enable timer
-        Timer1.resume();
-      }
+      if (panning.distanceToGo() == 0) 
+        changeState(RUNNING_PRE_WAIT);
     break;
     
   }
