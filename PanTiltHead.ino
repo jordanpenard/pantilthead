@@ -13,10 +13,10 @@
 #define LCD_DEVICEID 0x20
 // Connecter to I2C: A4 (SDA) and A5 (SCL) on Arduino board
 
-#define LCD_MENU_INIT_1 "A: Pan to the right "
-#define LCD_MENU_INIT_2 "B: Pan to the left  "
-#define LCD_MENU_INIT_3 "Manual moves :      "
-#define LCD_MENU_INIT_4 "<-- 4  5:Home  6 -->"
+#define LCD_MENU_INIT_1 "Timelapse   A:Static"
+#define LCD_MENU_INIT_2 "  Pan B:Right C:Left"
+#define LCD_MENU_INIT_3 "D:PanoPhoto         "
+#define LCD_MENU_INIT_4 "Moves with numbers  "
 
 #define LCD_MENU_SETUP_NBSHOT_1 "Nb photos : xxxxxx  "
 #define LCD_MENU_SETUP_NBSHOT_2 "Final at 25fps: xxxx"
@@ -83,6 +83,7 @@ typingZone * typingZoneCollection[10];
 int nbTypingZone = 0;
 
 bool panningDirection;
+bool noPanning = false;
 
 int nbPhotoTypingArea, nbStepsTypingArea, intervalTypingArea, shutterspeedTypingArea;
 int nbPhotos, nbSteps, interval, shutterspeed;
@@ -240,9 +241,11 @@ void printFullScreen() {
       lcd.print("Nb photos: ");
       lcd.print(nbPhotos);
       lcd.setCursor(0, 1);
-      lcd.print("Nb steps: ");
-      lcd.print(nbSteps);
-      lcd.setCursor(0, 2);
+      if (!noPanning) {
+        lcd.print("Nb steps: ");
+        lcd.print(nbSteps);
+        lcd.setCursor(0, 2);
+      }
       lcd.print("Interval: ");
       lcd.print(interval);
     break;
@@ -359,6 +362,7 @@ void cleanup() {
     delete(typingZoneCollection[i]);
   
   nbTypingZone = 0;
+  noPanning = false;
 }
 
 
@@ -405,14 +409,21 @@ void changeState(state newState) {
       if (prevState == RUNNING_MOVE) { // Looping again n again
         progressBar();
         Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
-        waitCounter100ms += ((interval-shutterspeed)*10);
+        if (noPanning)
+          waitCounter100ms += (interval*10);
+        else
+          waitCounter100ms += ((interval-shutterspeed)*10);
         Timer1.resume(); // Enable timer
       } else { // First shot
         keyPressed = NO_KEY;
         progressBar(true); // True means init of the progress bar
         changeTypingArea(-1); // Disable typing area
-        shutterspeed++; // Adding 1 second to the post shutter release wait
-        waitCounter100ms = 10; // This is just a 1 second initial delay before taking the first shot
+        if (noPanning)
+          waitCounter100ms = (interval*10);
+        else {
+          shutterspeed++; // Adding 1 second to the post shutter release wait
+          waitCounter100ms = 10; // This is just a 1 second initial delay before taking the first shot
+        }
         Timer1.start();
       }
     break;   
@@ -475,20 +486,28 @@ void loop() {
           panning.move(-200);
         if (keyPressed == '5') // Home
           panning.moveTo(0);
-  
+        if (keyPressed == '0') // Set the new Home
+          panning.setCurrentPosition(0); // Here is the new home position
+
         if (keyPressed == 'A')
+          noPanning = true;
+        if (keyPressed == 'B')
           panningDirection = false;
-        if (keyPressed == 'B') 
+        if (keyPressed == 'C') 
           panningDirection = true;
         
-        if (keyPressed == 'A' || keyPressed == 'B') 
+        if (keyPressed == 'A' || keyPressed == 'B' || keyPressed == 'C') 
           changeState(SETUP_NBSHOT);
       }
     break;
     
     case SETUP_NBSHOT:
-      if (keyPressed == '#') 
-        changeState(SETUP_PANNING);
+      if (keyPressed == '#') {
+        if (noPanning)
+          changeState(SETUP_INTERSHOT_DELAY);
+        else
+          changeState(SETUP_PANNING);
+      }
     break;
     
     case SETUP_PANNING:
@@ -500,7 +519,10 @@ void loop() {
      
     case SETUP_INTERSHOT_DELAY:
       if (keyPressed == '#') 
-        changeState(SETUP_SHUTTER);
+        if (noPanning)
+          changeState(RUNNING_PRE_WAIT);
+        else
+          changeState(SETUP_SHUTTER);
     break;
 
     case SETUP_SHUTTER:
@@ -516,16 +538,21 @@ void loop() {
     case RUNNING_SHUTTER_RELEASE:
       releaseShutter();
       nbPhotos--;
-      changeState(RUNNING_POST_WAIT);
+      if (noPanning) {
+        if (nbPhotos <= 0) // End
+          changeState(INIT);
+        else
+          changeState(RUNNING_PRE_WAIT);
+      } else
+        changeState(RUNNING_POST_WAIT);
     break;
 
     case RUNNING_POST_WAIT:
       if (waitCounter100ms <= 0) {
         if (nbPhotos <= 0) // End
           changeState(INIT);
-        else {
+        else
           changeState(RUNNING_MOVE);
-        }
       }
     break;
 
