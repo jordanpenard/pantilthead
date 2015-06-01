@@ -10,7 +10,7 @@
 
 #define shutterReleasePin A0
 
-#define LCD_DEVICEID 0x20
+#define LCD_DEVICEID 0x27
 // Connecter to I2C: A4 (SDA) and A5 (SCL) on Arduino board
 
 #define LCD_MENU_INIT_1 "Timelapse   A:Static"
@@ -19,17 +19,17 @@
 #define LCD_MENU_INIT_4 "Moves with numbers  "
 
 #define LCD_MENU_SETUP_NBSHOT_1 "Nb photos : xxxxxx  "
-#define LCD_MENU_SETUP_NBSHOT_2 "Final at 25fps: xxxx"
+#define LCD_MENU_SETUP_NBSHOT_2 "Final at 25fps:     "
 #define LCD_MENU_SETUP_NBSHOT_3 "                    "
 #define LCD_MENU_SETUP_NBSHOT_4 "  A:Del       #:OK  "
 
 #define LCD_MENU_SETUP_PANNING_1 "Nb steps : xxxxx    "
-#define LCD_MENU_SETUP_PANNING_2 "Full angle : xxx.xx°"
+#define LCD_MENU_SETUP_PANNING_2 "Full angle :        "
 #define LCD_MENU_SETUP_PANNING_3 "  B:Demo            "
 #define LCD_MENU_SETUP_PANNING_4 "  A:Del       #:OK  "
 
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_1 "Interval in s : xxxx"
-#define LCD_MENU_SETUP_INTERSHOT_DELAY_2 "Total time: xx:xx:xx"
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_2 "Total time: 00:00:00"
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_3 "                    "
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_4 "  A:Del       #:OK  "
 
@@ -66,7 +66,13 @@ Keypad keypad = Keypad( makeKeymap(keypadKeys), keypadRowPins, keypadColPins, KE
 // Initialize with pin sequence IN1-IN3-IN2-IN4 for using the AccelStepper with 28BYJ-48
 AccelStepper panning(AccelStepper::HALF4WIRE, motorPanPin1, motorPanPin3, motorPanPin2, motorPanPin4);
 
-LiquidCrystal_I2C lcd(LCD_DEVICEID);  // Set the LCD I2C address
+LiquidCrystal_I2C lcd(LCD_DEVICEID, 2, 1, 0, 4, 5, 6, 7, 3, POSITIVE);  // Set the LCD I2C address
+
+#define NB_CUSTOM_CHAR 1
+#define CUSTOM_CHAR_DEGRE char(0)
+const uint8_t customChar[NB_CUSTOM_CHAR][8] = {
+   { 0xc, 0x12, 0x12, 0xc, 0, 0, 0, 0 } 
+};
 
 
 char keyPressed = NO_KEY;
@@ -115,7 +121,9 @@ void setup() {
   panning.setAcceleration(100.0); // acceleration/deceleration rate
   
   lcd.begin(20,4);               // initialize a 20x4 characters lcd 
-
+  for ( int i = 0; i < NB_CUSTOM_CHAR; i++ )
+    lcd.createChar ( i, (uint8_t *)customChar[i] );
+   
   printFullScreen();
 }
 
@@ -128,11 +136,7 @@ void changeTypingArea(int newArea) {
 
   if (newArea >= 0 && newArea < nbTypingZone) {
     typingZone * currentTypingZone = typingZoneCollection[newArea];
-    currentTypingZone->active = true;
-    
-    lcd.setCursor(currentTypingZone->firstCol + currentTypingZone->activeChar, currentTypingZone->lineNumber);
-    if (currentTypingZone->activeChar == currentTypingZone->nbCol) 
-      lcd.moveCursorLeft();
+    currentTypingZone->active = true;    
   }
 }
 
@@ -147,7 +151,6 @@ void resetTypingArea(int index) {
   for (int i = 0; i < currentTypingZone->nbCol; i++){
     lcd.print('_'); 
   }
-  changeTypingArea(nbTypingZone);
 }
 
 void resetCurrentTypingArea() {
@@ -168,11 +171,13 @@ int initTypingZone(int lineNumber, int firstCol, int nbCol) {
   newTypingZone->lineNumber = lineNumber;
   newTypingZone->firstCol = firstCol;
   newTypingZone->nbCol = nbCol;
+  
   typingZoneCollection[nbTypingZone++] = newTypingZone;
   
-  resetTypingArea(nbTypingZone);
+  resetTypingArea(nbTypingZone-1);
+  changeTypingArea(nbTypingZone-1);
   
-  return nbTypingZone;
+  return nbTypingZone-1;
 }
 
 // Give a typed key as a parameter, process the typing area to keep everything up to date, and also update the screen
@@ -185,6 +190,9 @@ void processTypingArea(char typedChar) {
     if (currentTypingZone->active) {
       if (currentTypingZone->activeChar == currentTypingZone->nbCol) // If no free space left, discare
         return;
+
+      lcd.setCursor(currentTypingZone->firstCol + currentTypingZone->activeChar, currentTypingZone->lineNumber);      
+      lcd.print(typedChar);
       
       currentTypingZone->currentValue *= 10; // Shift the current value
       currentTypingZone->currentValue += (typedChar - '0'); // Add the new value
@@ -204,52 +212,45 @@ int getTypingAreaValue(int index) {
 }
 
 
+void printFullScreenHelper(String line0, String line1, String line2, String line3) {
+  lcd.print(line0);
+  lcd.setCursor(0,1);
+  lcd.print(line1);
+  lcd.setCursor(0,2);
+  lcd.print(line2);
+  lcd.setCursor(0,3);
+  lcd.print(line3);  
+}
+
 void printFullScreen() {
   lcd.home();
   switch (currentState) {
     case INIT:
-      lcd.print(LCD_MENU_INIT_1);
-      lcd.print(LCD_MENU_INIT_2);
-      lcd.print(LCD_MENU_INIT_3);
-      lcd.print(LCD_MENU_INIT_4);
+      printFullScreenHelper(LCD_MENU_INIT_1, LCD_MENU_INIT_2, LCD_MENU_INIT_3, LCD_MENU_INIT_4);
     break;
 
     case SETUP_NBSHOT:
-      lcd.print(LCD_MENU_SETUP_NBSHOT_1);
-      lcd.print(LCD_MENU_SETUP_NBSHOT_2);
-      lcd.print(LCD_MENU_SETUP_NBSHOT_3);
-      lcd.print(LCD_MENU_SETUP_NBSHOT_4);     
+      printFullScreenHelper(LCD_MENU_SETUP_NBSHOT_1, LCD_MENU_SETUP_NBSHOT_2, LCD_MENU_SETUP_NBSHOT_3, LCD_MENU_SETUP_NBSHOT_4);
     break;
      
     case SETUP_PANNING:
-      lcd.print(LCD_MENU_SETUP_PANNING_1);
-      lcd.print(LCD_MENU_SETUP_PANNING_2);
-      lcd.print(LCD_MENU_SETUP_PANNING_3);
-      lcd.print(LCD_MENU_SETUP_PANNING_4);     
+      printFullScreenHelper(LCD_MENU_SETUP_PANNING_1, LCD_MENU_SETUP_PANNING_2, LCD_MENU_SETUP_PANNING_3, LCD_MENU_SETUP_PANNING_4);   
     break;
      
     case SETUP_INTERSHOT_DELAY:
-      lcd.print(LCD_MENU_SETUP_INTERSHOT_DELAY_1);
-      lcd.print(LCD_MENU_SETUP_INTERSHOT_DELAY_2);
-      lcd.print(LCD_MENU_SETUP_INTERSHOT_DELAY_3);
-      lcd.print(LCD_MENU_SETUP_INTERSHOT_DELAY_4);    
+      printFullScreenHelper(LCD_MENU_SETUP_INTERSHOT_DELAY_1, LCD_MENU_SETUP_INTERSHOT_DELAY_2, LCD_MENU_SETUP_INTERSHOT_DELAY_3, LCD_MENU_SETUP_INTERSHOT_DELAY_4); 
     break;
     
     case SETUP_SHUTTER:
-      lcd.print(LCD_MENU_SETUP_SHUTTER_1);
-      lcd.print(LCD_MENU_SETUP_SHUTTER_2);
-      lcd.print(LCD_MENU_SETUP_SHUTTER_3);
-      lcd.print(LCD_MENU_SETUP_SHUTTER_4);    
+      printFullScreenHelper(LCD_MENU_SETUP_SHUTTER_1, LCD_MENU_SETUP_SHUTTER_2, LCD_MENU_SETUP_SHUTTER_3, LCD_MENU_SETUP_SHUTTER_4);    
     break;
 
     case READY_TO_GO:
-      lcd.print(LCD_MENU_READY_TO_GO_1);
-      lcd.print(LCD_MENU_READY_TO_GO_2);
-      lcd.print(LCD_MENU_READY_TO_GO_3);
-      lcd.print(LCD_MENU_READY_TO_GO_4);     
+      printFullScreenHelper(LCD_MENU_READY_TO_GO_1, LCD_MENU_READY_TO_GO_2, LCD_MENU_READY_TO_GO_3, LCD_MENU_READY_TO_GO_4);
     break;
     
     case RUNNING_PRE_WAIT:
+      lcd.clear();
       lcd.print("Nb photos: ");
       lcd.print(nbPhotos);
       lcd.setCursor(0, 1);
@@ -275,37 +276,45 @@ void refreshLiveData() {
   switch (currentState) {
     
     case SETUP_NBSHOT:
-      nbPhotos = getTypingAreaValue(nbPhotoTypingArea);
-      finalAt25fps = nbPhotos / 25.0;
-      
       lcd.setCursor(16, 1);
       lcd.print("    ");
-      lcd.setCursor(16, 1);
 
-      lcd.print(finalAt25fps);
+      nbPhotos = getTypingAreaValue(nbPhotoTypingArea);
+      if (nbPhotos != 0) {
+        finalAt25fps = nbPhotos / 25.0;
+        lcd.setCursor(16, 1);
+        lcd.print(finalAt25fps);
+      }
     break;
     
     case SETUP_PANNING:
-      nbSteps = getTypingAreaValue(nbStepsTypingArea);
-    
-      angle = (360.00 / nbStepsInOnePanRevolution) * nbPhotos * nbSteps;
-
       lcd.setCursor(13, 1);
       lcd.print("       ");
-      lcd.setCursor(13, 1);
+
+      nbSteps = getTypingAreaValue(nbStepsTypingArea);
+      if (nbSteps != 0) {
+        angle = (360.00 / nbStepsInOnePanRevolution) * nbPhotos * nbSteps;
+        lcd.setCursor(13, 1);
       
-      // Now write the computer angle
-      lcd.print(angle);
-      lcd.print("°");
+        // Now write the computer angle
+        lcd.print(angle);
+        lcd.print(CUSTOM_CHAR_DEGRE);
+      }
     break;
      
     case SETUP_INTERSHOT_DELAY:
       interval = getTypingAreaValue(intervalTypingArea);
       
-      nbSeconds = interval * nbPhotos;
-      hours = nbSeconds/3600;
-      minuts = (nbSeconds%3600)/60;
-      seconds = nbSeconds%60;
+      if (interval != 0) {
+        nbSeconds = interval * nbPhotos;
+        hours = nbSeconds/3600;
+        minuts = (nbSeconds%3600)/60;
+        seconds = nbSeconds%60;
+      } else {
+        hours = 0;
+        minuts = 0;
+        seconds = 0;
+      }
       
       // Now write the computer time
       lcd.setCursor(12, 1);
@@ -345,18 +354,21 @@ void progressBar(bool init = false) {
   static int nbIncrementByStage;
   
   increment++;
-  
+    
   if (init) {
+    stage = 0;
+    increment = 1;
+
     lcd.setCursor(0, 3);
     lcd.print("|=                 |");
     lcd.setCursor(1, 3);
-    nbIncrementByStage = nbPhotos/17;
+    nbIncrementByStage = nbPhotos/19;
   } else if (increment >= nbIncrementByStage) {
     stage++;
     increment = 0;
-    lcd.print("=="); // Yes 2 of them, because the cursor is over the previous one, so we need to overwite it and print a new one
-    lcd.moveCursorLeft(); // And then go back one step to have the last one flashing
-    nbIncrementByStage = nbPhotos/(17-stage);    
+
+    lcd.print("=");
+    nbIncrementByStage = nbPhotos/(19-stage);    
   }
 }
 
@@ -389,7 +401,8 @@ void changeState(state newState) {
       || newState == SETUP_PANNING 
       || newState == SETUP_INTERSHOT_DELAY 
       || newState == SETUP_SHUTTER
-      || (newState == RUNNING_PRE_WAIT && prevState == SETUP_SHUTTER)) {
+      || newState == READY_TO_GO
+      || (newState == RUNNING_PRE_WAIT && prevState == READY_TO_GO)) {
     printFullScreen();
   }
       
@@ -422,7 +435,7 @@ void changeState(state newState) {
     break;
     
     case RUNNING_PRE_WAIT:
-      if (prevState == RUNNING_MOVE) { // Looping again n again
+      if (prevState == RUNNING_MOVE || prevState == RUNNING_SHUTTER_RELEASE) { // Looping again n again
         progressBar();
         Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
         if (noPanning)
@@ -482,9 +495,10 @@ void loop() {
         || currentState == SETUP_INTERSHOT_DELAY 
         || currentState == SETUP_SHUTTER) {
           
-      if (keyPressed == 'A') 
+      if (keyPressed == 'A') {
         resetCurrentTypingArea();
-      else if (keyPressed >= '0' && keyPressed <= '9') {
+        refreshLiveData();
+      } else if (keyPressed >= '0' && keyPressed <= '9') {
         processTypingArea(keyPressed);
         refreshLiveData();
       }
