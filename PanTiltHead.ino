@@ -589,19 +589,15 @@ void loop() {
     case RUNNING_SHUTTER_RELEASE:
       releaseShutter();
       nbPhotos--;
-      if (noPanning) {
-        if (nbPhotos <= 0) // End
-          changeState(INIT);
-        else
-          changeState(RUNNING_PRE_WAIT);
-      } else
-        changeState(RUNNING_POST_WAIT);
+      changeState(RUNNING_POST_WAIT);
     break;
 
     case RUNNING_POST_WAIT:
       if (waitCounter100ms <= 0) {
         if (nbPhotos <= 0) // End
           changeState(INIT);
+        else if (noPanning)
+          changeState(RUNNING_PRE_WAIT);
         else
           changeState(RUNNING_MOVE);
       }
