@@ -12,7 +12,7 @@ Most/all of the stuff used is the cheapest things that you can easily find on eb
 
 
 ## Libraries Used ##
-Additionnal libraries needs to be added to Documents/Arduino/libraries/
+Additional libraries needs to be added to Documents/Arduino/libraries/
 
 * AccelStepper : http://www.pjrc.com/teensy/td_libs_AccelStepper.html
 * LiquidCrystal_I2C : https://bitbucket.org/fmalpartida/new-liquidcrystal/wiki/Home
@@ -31,3 +31,13 @@ wget http://www.pjrc.com/teensy/arduino_libraries/Keypad.zip
 for i in *.zip ; do unzip $i ; done
 rm -fr __MACOSX
 ```
+
+## The running process for Timelapse ##
+
+To track time, the var waitCounter100ms is used. There is a counter under interruptions decremented this variable every 100ms. This can go in negative, and will go in negative when the platform is moving. This will then be subtracted from the programmed inter-frame time in the sped RUNNING_PRE_WAIT.
+
+* RUNNING_PRE_WAIT : Wait for the programmed inter-frame delay. This will automatically subtract the time spent during the moving process has explained before.
+* RUNNING_SHUTTER_RELEASE : Release the shutter of the camera
+* RUNNING_POST_WAIT : Wait for the programmed shutter speed. The entered shutter speed value will be saved in a 0.1s format (1/10 will be saved as 1), rounded to the closest integer (1/60 will be 0, 1/15 will be 1). And this value will be incremented by the defined value SHUTTERSPEED_MARGIN_100MS (currently 1, meaning +100ms)
+* RUNNING_MOVE : Move the platform according to the settings
+
