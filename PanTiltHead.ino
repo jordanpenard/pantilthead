@@ -339,7 +339,7 @@ void refreshLiveData() {
     
     case SETUP_SHUTTER:
       if (shutterspeedFraction)
-        shutterspeed_100ms = (long)((10.0/getTypingAreaValue(shutterspeedTypingArea))+0.5); // Trunc up
+        shutterspeed_100ms = (long)(10.0/getTypingAreaValue(shutterspeedTypingArea)); // Round it
       else
         shutterspeed_100ms = 10*getTypingAreaValue(shutterspeedTypingArea);
     break;
