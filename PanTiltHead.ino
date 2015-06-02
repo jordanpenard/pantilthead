@@ -6,6 +6,7 @@
 #include <TimerOne.h>
 
 
+#define SHUTTERSPEED_MARGIN_100MS 1 // This is adding 100ms to the shutter release time
 #define nbStepsInOnePanRevolution 4096 // To Be Updated
 
 #define shutterReleasePin A0
@@ -35,8 +36,8 @@
 
 #define LCD_MENU_SETUP_SHUTTER_1 "Shutter in s : xxxxx"
 #define LCD_MENU_SETUP_SHUTTER_2 "                    "
-#define LCD_MENU_SETUP_SHUTTER_3 "  A:Del       #:OK  "
-#define LCD_MENU_SETUP_SHUTTER_4 "                    "
+#define LCD_MENU_SETUP_SHUTTER_3 "  B: >1s or <1s     "
+#define LCD_MENU_SETUP_SHUTTER_4 "  A:Del       #:OK  "
 
 #define LCD_MENU_READY_TO_GO_1 "                    "
 #define LCD_MENU_READY_TO_GO_2 "      Ready ?       "
@@ -97,9 +98,11 @@ bool panningDirection;
 bool noPanning = false;
 
 int nbPhotoTypingArea, nbStepsTypingArea, intervalTypingArea, shutterspeedTypingArea;
-int nbPhotos, nbSteps, interval, shutterspeed;
+int nbPhotos, nbSteps, interval, shutterspeed_100ms;
 
 long waitCounter100ms;
+
+bool shutterspeedFraction = true;
 
 
 void timer100msInterrupt() {
@@ -335,7 +338,10 @@ void refreshLiveData() {
     break;
     
     case SETUP_SHUTTER:
-      shutterspeed = getTypingAreaValue(shutterspeedTypingArea);
+      if (shutterspeedFraction)
+        shutterspeed_100ms = (long)((10.0/getTypingAreaValue(shutterspeedTypingArea))+0.5); // Trunc up
+      else
+        shutterspeed_100ms = 10*getTypingAreaValue(shutterspeedTypingArea);
     break;
     
     default:
@@ -387,6 +393,22 @@ void cleanup() {
   
   nbTypingZone = 0;
   noPanning = false;
+  shutterspeedFraction = true;
+}
+
+
+void initShutterspeedTypingArea(bool firstInit = false) {
+  if (!firstInit) {
+    delete(typingZoneCollection[nbTypingZone-1]); // We supose here that it's the latest one
+    nbTypingZone--;
+  }
+  if (shutterspeedFraction) {
+    lcd.setCursor(0, 15);
+    lcd.print("1/");    
+    shutterspeedTypingArea = initTypingZone(0, 17, 3);
+  } else {
+    shutterspeedTypingArea = initTypingZone(0, 15, 5);
+  }
 }
 
 
@@ -427,7 +449,7 @@ void changeState(state newState) {
     break;
     
     case SETUP_SHUTTER:
-      shutterspeedTypingArea = initTypingZone(0, 15, 5);
+      initShutterspeedTypingArea(true); // True means first init
     break;
 
     case READY_TO_GO:
@@ -435,30 +457,21 @@ void changeState(state newState) {
     break;
     
     case RUNNING_PRE_WAIT:
-      if (prevState == RUNNING_MOVE || prevState == RUNNING_SHUTTER_RELEASE) { // Looping again n again
-        progressBar();
-        Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
-        if (noPanning)
-          waitCounter100ms += (interval*10);
-        else
-          waitCounter100ms += ((interval-shutterspeed)*10);
-        Timer1.resume(); // Enable timer
-      } else { // First shot
+      if (prevState == READY_TO_GO) { // First shot
         keyPressed = NO_KEY;
         progressBar(true); // True means init of the progress bar
-        if (noPanning)
-          waitCounter100ms = (interval*10);
-        else {
-          shutterspeed++; // Adding 1 second to the post shutter release wait
-          waitCounter100ms = 10; // This is just a 1 second initial delay before taking the first shot
-        }
         Timer1.start();
+      } else { // Looping again n again
+        progressBar();
       }
+      Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
+      waitCounter100ms += (interval*10);
+      Timer1.resume(); // Enable timer
     break;   
     
     case RUNNING_POST_WAIT:
       Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
-      waitCounter100ms += (shutterspeed*10);
+      waitCounter100ms += (shutterspeed_100ms) + SHUTTERSPEED_MARGIN_100MS;
       Timer1.resume(); // Enable timer
     break; 
     
@@ -556,6 +569,9 @@ void loop() {
     break;
 
     case SETUP_SHUTTER:
+      if (keyPressed == 'B') 
+        shutterspeedFraction = !shutterspeedFraction;
+        initShutterspeedTypingArea();
       if (keyPressed == '#') 
         changeState(READY_TO_GO);
     break;
