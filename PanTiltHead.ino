@@ -85,20 +85,20 @@ void changeState(state newState); // I have no idea why I need to do that, but i
 
 struct typingZone {
   bool active = false;
-  int activeChar;
-  int lineNumber;
-  int firstCol;
-  int nbCol;
-  int currentValue;
+  unsigned int activeChar;
+  unsigned int lineNumber;
+  unsigned int firstCol;
+  unsigned int nbCol;
+  unsigned long currentValue;
 };
 typingZone * typingZoneCollection[10];
-int nbTypingZone = 0;
+unsigned int nbTypingZone = 0;
 
 bool panningDirection;
 bool noPanning = false;
 
-int nbPhotoTypingArea, nbStepsTypingArea, intervalTypingArea, shutterspeedTypingArea;
-int nbPhotos, nbSteps, interval, shutterspeed_100ms;
+unsigned int nbPhotoTypingArea, nbStepsTypingArea, intervalTypingArea, shutterspeedTypingArea;
+unsigned long nbPhotos, nbSteps, interval, shutterspeed_100ms;
 
 long waitCounter100ms;
 
