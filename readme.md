@@ -21,6 +21,8 @@ Additionnal libraries needs to be added to Documents/Arduino/libraries/
 * Wire
 
 ## Manual library installations ##
+
+```
 cd <your arduino sketch folder>/libraries
 wget http://www.pjrc.com/teensy/arduino_libraries/AccelStepper-1.30.zip
 wget https://bitbucket.org/fmalpartida/new-liquidcrystal/downloads/LiquidCrystal_V1.2.1.zip
@@ -28,3 +30,4 @@ wget http://www.pjrc.com/teensy/arduino_libraries/TimerOne.zip
 wget http://www.pjrc.com/teensy/arduino_libraries/Keypad.zip
 for i in *.zip ; do unzip $i ; done
 rm -fr __MACOSX
+```
