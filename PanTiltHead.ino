@@ -196,15 +196,11 @@ void processTypingArea(char typedChar) {
 
       lcd.setCursor(currentTypingZone->firstCol + currentTypingZone->activeChar, currentTypingZone->lineNumber);      
       lcd.print(typedChar);
-      
+
       currentTypingZone->currentValue *= 10; // Shift the current value
       currentTypingZone->currentValue += (typedChar - '0'); // Add the new value
       
       currentTypingZone->activeChar++;
-      if (currentTypingZone->activeChar == currentTypingZone->nbCol) // If we just typed in the last location, bring the cursor back one step
-        lcd.moveCursorLeft();
-        
-      return;
     }
   }
 }
@@ -403,7 +399,7 @@ void initShutterspeedTypingArea(bool firstInit = false) {
     nbTypingZone--;
   }
   if (shutterspeedFraction) {
-    lcd.setCursor(0, 15);
+    lcd.setCursor(15, 0);
     lcd.print("1/");    
     shutterspeedTypingArea = initTypingZone(0, 17, 3);
   } else {
@@ -561,18 +557,19 @@ void loop() {
     break;
      
     case SETUP_INTERSHOT_DELAY:
-      if (keyPressed == '#') 
+      if (keyPressed == '#') {
         if (noPanning)
           changeState(READY_TO_GO);
         else
           changeState(SETUP_SHUTTER);
+      }
     break;
 
     case SETUP_SHUTTER:
-      if (keyPressed == 'B') 
+      if (keyPressed == 'B') {
         shutterspeedFraction = !shutterspeedFraction;
         initShutterspeedTypingArea();
-      if (keyPressed == '#') 
+      } else if (keyPressed == '#') 
         changeState(READY_TO_GO);
     break;
     
