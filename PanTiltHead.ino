@@ -20,7 +20,7 @@
 #define LCD_MENU_INIT_4 "Moves with numbers  "
 
 #define LCD_MENU_SETUP_NBSHOT_1 "Nb photos : xxxxxx  "
-#define LCD_MENU_SETUP_NBSHOT_2 "Final at 25fps:     "
+#define LCD_MENU_SETUP_NBSHOT_2 "Final 25fps:        "
 #define LCD_MENU_SETUP_NBSHOT_3 "                    "
 #define LCD_MENU_SETUP_NBSHOT_4 "  A:Del       #:OK  "
 
@@ -30,7 +30,7 @@
 #define LCD_MENU_SETUP_PANNING_4 "  A:Del       #:OK  "
 
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_1 "Interval in s : xxxx"
-#define LCD_MENU_SETUP_INTERSHOT_DELAY_2 "Total time: 00:00:00"
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_2 "Will take 0:00:00:00"
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_3 "                    "
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_4 "  A:Del       #:OK  "
 
@@ -206,7 +206,7 @@ void processTypingArea(char typedChar) {
 }
 
 // Get the value in the typing specified area
-int getTypingAreaValue(int index) {
+unsigned long getTypingAreaValue(int index) {
   return typingZoneCollection[index]->currentValue;
 }
 
@@ -270,19 +270,24 @@ void printFullScreen() {
 // Refresh some computed values
 void refreshLiveData() {
   double angle, finalAt25fps;
-  int nbSeconds, hours, minuts, seconds;
+  unsigned long nbSeconds;
+  unsigned int days, hours, minuts, seconds;
   
   switch (currentState) {
     
     case SETUP_NBSHOT:
-      lcd.setCursor(16, 1);
-      lcd.print("    ");
+      lcd.setCursor(13, 1);
+      lcd.print("       ");
 
       nbPhotos = getTypingAreaValue(nbPhotoTypingArea);
       if (nbPhotos != 0) {
         finalAt25fps = nbPhotos / 25.0;
-        lcd.setCursor(16, 1);
-        lcd.print(finalAt25fps);
+        lcd.setCursor(13, 1);
+        if (finalAt25fps < 1)
+          lcd.print(finalAt25fps);
+        else
+          lcd.print((long)finalAt25fps);
+        lcd.print('s');
       }
     break;
     
@@ -296,7 +301,10 @@ void refreshLiveData() {
         lcd.setCursor(13, 1);
       
         // Now write the computer angle
-        lcd.print(angle);
+        if (angle < 360)
+          lcd.print(angle);
+        else
+          lcd.print((long)angle);
         lcd.print(CUSTOM_CHAR_DEGRE);
       }
     break;
@@ -305,18 +313,32 @@ void refreshLiveData() {
       interval = getTypingAreaValue(intervalTypingArea);
       
       if (interval != 0) {
+        unsigned long buff;
+        
         nbSeconds = interval * nbPhotos;
-        hours = nbSeconds/3600;
-        minuts = (nbSeconds%3600)/60;
+        
         seconds = nbSeconds%60;
+        buff = nbSeconds/60;
+        
+        minuts = buff%60;
+        buff /= 60;
+        
+        hours = buff%24;
+        days = buff/24;
       } else {
         hours = 0;
         minuts = 0;
         seconds = 0;
+        days = 0;
       }
       
       // Now write the computer time
-      lcd.setCursor(12, 1);
+      lcd.setCursor(9, 1);
+      if (days < 10)
+        lcd.print(' ');
+      lcd.print(days); 
+
+      lcd.setCursor(12, 1);      
       if (hours < 10)
         lcd.print('0');
       lcd.print(hours); 
@@ -398,12 +420,13 @@ void initShutterspeedTypingArea(bool firstInit = false) {
     delete(typingZoneCollection[nbTypingZone-1]); // We supose here that it's the latest one
     nbTypingZone--;
   }
+  lcd.setCursor(15, 0);
   if (shutterspeedFraction) {
-    lcd.setCursor(15, 0);
-    lcd.print("1/");    
+    lcd.print("1/   ");    
     shutterspeedTypingArea = initTypingZone(0, 17, 3);
   } else {
-    shutterspeedTypingArea = initTypingZone(0, 15, 5);
+    lcd.print("     ");
+    shutterspeedTypingArea = initTypingZone(0, 15, 2);
   }
 }
 
@@ -541,7 +564,7 @@ void loop() {
     break;
     
     case SETUP_NBSHOT:
-      if (keyPressed == '#') {
+      if (keyPressed == '#' && nbPhotos != 0) {
         if (noPanning)
           changeState(SETUP_INTERSHOT_DELAY);
         else
@@ -550,14 +573,16 @@ void loop() {
     break;
     
     case SETUP_PANNING:
-      if (keyPressed == 'B') 
-        runPanDemo();
-      if (keyPressed == '#') 
-        changeState(SETUP_INTERSHOT_DELAY);
+      if (nbSteps != 0) {
+        if (keyPressed == 'B') 
+          runPanDemo();
+        if (keyPressed == '#') 
+          changeState(SETUP_INTERSHOT_DELAY);
+      }
     break;
      
     case SETUP_INTERSHOT_DELAY:
-      if (keyPressed == '#') {
+      if (keyPressed == '#' && interval != 0) {
         if (noPanning)
           changeState(READY_TO_GO);
         else
