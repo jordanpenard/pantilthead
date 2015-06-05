@@ -7,7 +7,7 @@
 
 
 #define SHUTTERSPEED_MARGIN_100MS 1 // This is adding 100ms to the shutter release time
-#define nbStepsInOnePanRevolution 4096 // To Be Updated
+#define nbStepsInOnePanRevolution 37450 // 64*64*128/14
 
 #define shutterReleasePin A0
 
@@ -122,6 +122,7 @@ void setup() {
   
   panning.setMaxSpeed(2000.0);
   panning.setAcceleration(100.0); // acceleration/deceleration rate
+  panning.move(64); // reset motor position
   
   lcd.begin(20,4);               // initialize a 20x4 characters lcd 
   for ( int i = 0; i < NB_CUSTOM_CHAR; i++ )
@@ -485,6 +486,11 @@ void changeState(state newState) {
       }
       Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
       waitCounter100ms += (interval*10);
+      if (waitCounter100ms<=0) {
+        Serial.print("Error: timeout waiting to take the picture (");
+        Serial.print(waitCounter100ms);
+        Serial.println(")");
+      }
       Timer1.resume(); // Enable timer
     break;   
     
@@ -495,7 +501,7 @@ void changeState(state newState) {
     break; 
     
     case RUNNING_MOVE:
-      panning.move(nbSteps * (panningDirection * -1));
+      panning.move(nbSteps * (panningDirection?1:-1));
     break;
   }
 }
@@ -542,6 +548,10 @@ void loop() {
     case INIT:
       // When target is reached
       if (panning.distanceToGo() == 0) { 
+        if (keyPressed == '1') // Left
+          panning.move(nbStepsInOnePanRevolution);
+        if (keyPressed == '3') // Right
+          panning.move(-nbStepsInOnePanRevolution);
         if (keyPressed == '4') // Left
           panning.move(200);
         if (keyPressed == '6') // Right
@@ -626,7 +636,7 @@ void loop() {
     break;
 
     case RUNNING_MOVE:
-      if (panning.distanceToGo() == 0) 
+      if (panning.distanceToGo() == 0)
         changeState(RUNNING_PRE_WAIT);
     break;
     
