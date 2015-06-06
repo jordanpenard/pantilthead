@@ -7,7 +7,7 @@
 
 
 #define SHUTTERSPEED_MARGIN_100MS 1 // This is adding 100ms to the shutter release time
-#define nbStepsInOnePanRevolution 37450 // 64*64*128/14
+#define nbStepsInOnePanRevolution 37250 // 64*64*128/14 (-200, error correction)
 
 #define shutterReleasePin A0
 
@@ -17,7 +17,7 @@
 #define LCD_MENU_INIT_1 "Timelapse   A:Static"
 #define LCD_MENU_INIT_2 "  Pan B:Right C:Left"
 #define LCD_MENU_INIT_3 "D:PanoPhoto         "
-#define LCD_MENU_INIT_4 "1/3: 360     4/6: 2 "
+#define LCD_MENU_INIT_4 "1/3: 360     4/6: 1 "
 
 #define LCD_MENU_SETUP_NBSHOT_1 "Nb photos :         "
 #define LCD_MENU_SETUP_NBSHOT_2 "Final 25fps:        "
@@ -99,6 +99,7 @@ bool noPanning;
 
 unsigned int nbPhotoTypingArea, setupPanningTypingArea, intervalTypingArea, shutterspeedTypingArea;
 unsigned long nbPhotos, nbSteps, interval, shutterspeed_100ms;
+unsigned long nbPhotoToTake;
 
 long waitCounter100ms;
 
@@ -122,15 +123,15 @@ void setup() {
   Timer1.stop();
   Timer1.attachInterrupt(timer100msInterrupt);
   
-  panning.setMaxSpeed(2000.0);
-  panning.setAcceleration(100.0); // acceleration/deceleration rate
-  panning.move(64); // reset motor position
-  
   cleanup();
   
   lcd.begin(20,4);               // initialize a 20x4 characters lcd 
   for ( int i = 0; i < NB_CUSTOM_CHAR; i++ )
     lcd.createChar ( i, (uint8_t *)customChar[i] );
+  
+  panning.setMaxSpeed(1000.0);
+  panning.setAcceleration(500.0); // acceleration/deceleration rate
+  panning.runToNewPosition(64); // reset motor position
    
   printFullScreen();
 }
@@ -260,7 +261,6 @@ void printFullScreen() {
     case RUNNING_PRE_WAIT:
       lcd.clear();
       lcd.print("Nb photos: ");
-      lcd.print(nbPhotos);
       lcd.setCursor(0, 1);
       if (!noPanning) {
         lcd.print("Nb steps: ");
@@ -292,7 +292,7 @@ void refreshLiveData() {
       if (nbPhotos != 0) {
         finalAt25fps = nbPhotos / 25.0;
         lcd.setCursor(13, 1);
-        if (finalAt25fps < 1)
+        if (finalAt25fps < 100)
           lcd.print(finalAt25fps);
         else
           lcd.print((long)finalAt25fps);
@@ -383,6 +383,13 @@ void refreshLiveData() {
         shutterspeed_100ms = 10*getTypingAreaValue(shutterspeedTypingArea);
     break;
     
+    case RUNNING_PRE_WAIT:
+      lcd.setCursor(11, 0);
+      lcd.print(nbPhotoToTake - nbPhotos + 1);
+      lcd.print("/");
+      lcd.print(nbPhotoToTake);      
+    break;
+    
     default:
     break;
   }
@@ -405,13 +412,14 @@ void progressBar(bool init = false) {
     increment = 1;
 
     lcd.setCursor(0, 3);
-    lcd.print("|=                 |");
+    lcd.print("[                  ]");
     lcd.setCursor(1, 3);
     nbIncrementByStage = nbPhotos/19;
   } else if (increment >= nbIncrementByStage) {
     stage++;
     increment = 0;
 
+    lcd.setCursor(stage, 3);
     lcd.print("=");
     nbIncrementByStage = nbPhotos/(19-stage);    
   }
@@ -429,6 +437,11 @@ void releaseShutter() {
 void cleanup() {
   for (unsigned int i = 0; i < nbTypingZone; i++) 
     delete(typingZoneCollection[i]);
+  
+  nbPhotos = 0;
+  nbSteps = 0;
+  interval = 0;
+  shutterspeed_100ms = 0;
   
   nbTypingZone = 0;
   noPanning = false;
@@ -522,6 +535,7 @@ void changeState(state newState) {
     break;
     
     case RUNNING_PRE_WAIT:
+      refreshLiveData();
       if (prevState == READY_TO_GO) { // First shot
         keyPressed = NO_KEY;
         progressBar(true); // True means init of the progress bar
@@ -559,6 +573,7 @@ void changeState(state newState) {
     break; 
     
     case RUNNING_MOVE:
+      panning.enableOutputs();
       panning.move(nbSteps * (panningDirection?1:-1));
     break;
     
@@ -607,21 +622,27 @@ void loop() {
   switch (currentState) {
 
     case INIT:
+      if (keyPressed == '1' || keyPressed == '3' || keyPressed == '4' || keyPressed == '5' || keyPressed == '6') 
+        panning.enableOutputs();
+      
+      if (keyPressed == '1') // Left
+        panning.move(nbStepsInOnePanRevolution);
+      if (keyPressed == '3') // Right
+        panning.move(-nbStepsInOnePanRevolution);
+      if (keyPressed == '4') // Left
+        panning.move(100);
+      if (keyPressed == '6') // Right
+        panning.move(-100);
+      if (keyPressed == '5') // Home
+        panning.moveTo(0);
+      if (keyPressed == '0') // Set the new Home
+        panning.setCurrentPosition(0); // Here is the new home position
+      if (keyPressed == '*') // Stop
+        panning.stop(); 
+
       // When target is reached
       if (panning.distanceToGo() == 0) { 
-        if (keyPressed == '1') // Left
-          panning.move(nbStepsInOnePanRevolution);
-        if (keyPressed == '3') // Right
-          panning.move(-nbStepsInOnePanRevolution);
-        if (keyPressed == '4') // Left
-          panning.move(200);
-        if (keyPressed == '6') // Right
-          panning.move(-200);
-        if (keyPressed == '5') // Home
-          panning.moveTo(0);
-        if (keyPressed == '0') // Set the new Home
-          panning.setCurrentPosition(0); // Here is the new home position
-
+        panning.disableOutputs();
         if (keyPressed == 'A')
           noPanning = true;
         if (keyPressed == 'B')
@@ -636,6 +657,7 @@ void loop() {
     
     case SETUP_NBSHOT:
       if (keyPressed == '#' && nbPhotos != 0) {
+        nbPhotoToTake = nbPhotos;
         if (noPanning)
           changeState(SETUP_INTERSHOT_DELAY);
         else
@@ -701,8 +723,11 @@ void loop() {
     break;
 
     case RUNNING_MOVE:
-      if (panning.distanceToGo() == 0)
+      if (panning.distanceToGo() == 0) {
+        delay(100);
+        panning.disableOutputs();
         changeState(RUNNING_PRE_WAIT);
+      }
     break;
     
   }
