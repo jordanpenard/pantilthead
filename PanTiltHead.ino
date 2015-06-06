@@ -19,17 +19,17 @@
 #define LCD_MENU_INIT_3 "D:PanoPhoto         "
 #define LCD_MENU_INIT_4 "Moves with numbers  "
 
-#define LCD_MENU_SETUP_NBSHOT_1 "Nb photos : xxxxxx  "
+#define LCD_MENU_SETUP_NBSHOT_1 "Nb photos :         "
 #define LCD_MENU_SETUP_NBSHOT_2 "Final 25fps:        "
 #define LCD_MENU_SETUP_NBSHOT_3 "                    "
 #define LCD_MENU_SETUP_NBSHOT_4 "  A:Del       #:OK  "
 
-#define LCD_MENU_SETUP_PANNING_1 "Nb steps : xxxxx    "
+#define LCD_MENU_SETUP_PANNING_1 "Nb steps :          "
 #define LCD_MENU_SETUP_PANNING_2 "Full angle :        "
-#define LCD_MENU_SETUP_PANNING_3 "  B:Demo            "
+#define LCD_MENU_SETUP_PANNING_3 "  B:Demo     C:Swap "
 #define LCD_MENU_SETUP_PANNING_4 "  A:Del       #:OK  "
 
-#define LCD_MENU_SETUP_INTERSHOT_DELAY_1 "Interval in s : xxxx"
+#define LCD_MENU_SETUP_INTERSHOT_DELAY_1 "Interval in s :     "
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_2 "Will take 0:00:00:00"
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_3 "                    "
 #define LCD_MENU_SETUP_INTERSHOT_DELAY_4 "  A:Del       #:OK  "
@@ -92,23 +92,25 @@ struct typingZone {
   unsigned long currentValue;
 };
 typingZone * typingZoneCollection[10];
-unsigned int nbTypingZone = 0;
+unsigned int nbTypingZone;
 
 bool panningDirection;
-bool noPanning = false;
+bool noPanning;
 
-unsigned int nbPhotoTypingArea, nbStepsTypingArea, intervalTypingArea, shutterspeedTypingArea;
+unsigned int nbPhotoTypingArea, setupPanningTypingArea, intervalTypingArea, shutterspeedTypingArea;
 unsigned long nbPhotos, nbSteps, interval, shutterspeed_100ms;
 
 long waitCounter100ms;
 
-bool shutterspeedFraction = true;
+bool shutterspeedFraction;
+bool panningSetupInSteps;
 
 
 void timer100msInterrupt() {
   waitCounter100ms--;
 }
 
+void cleanup() ; // defined near the end...
 
 void setup() {
   Serial.begin(9600);
@@ -124,6 +126,8 @@ void setup() {
   panning.setAcceleration(100.0); // acceleration/deceleration rate
   panning.move(64); // reset motor position
   
+  cleanup();
+  
   lcd.begin(20,4);               // initialize a 20x4 characters lcd 
   for ( int i = 0; i < NB_CUSTOM_CHAR; i++ )
     lcd.createChar ( i, (uint8_t *)customChar[i] );
@@ -135,7 +139,7 @@ void setup() {
 // Disable a typing area and enable another one
 // Don't enable anything if parameter is < 0
 void changeTypingArea(int newArea) {
-  for (int i = 0; i < nbTypingZone; i++) 
+  for (unsigned int i = 0; i < nbTypingZone; i++) 
     typingZoneCollection[i]->active = false;
 
   if (newArea >= 0 && newArea < nbTypingZone) {
@@ -152,13 +156,13 @@ void resetTypingArea(int index) {
   currentTypingZone->currentValue = 0;
   
   lcd.setCursor(currentTypingZone->firstCol, currentTypingZone->lineNumber);
-  for (int i = 0; i < currentTypingZone->nbCol; i++){
+  for (unsigned int i = 0; i < currentTypingZone->nbCol; i++){
     lcd.print('_'); 
   }
 }
 
 void resetCurrentTypingArea() {
-  for (int i = 0; i < nbTypingZone; i++) { // Looking for the current active area
+  for (unsigned int i = 0; i < nbTypingZone; i++) { // Looking for the current active area
     if (typingZoneCollection[i]->active) {
       resetTypingArea(i);
       return;
@@ -189,7 +193,7 @@ void processTypingArea(char typedChar) {
   if (typedChar < '0' || typedChar > '9') // If not a number, discare
     return;
   
-  for (int i = 0; i < nbTypingZone; i++) { // Looking for the current active area
+  for (unsigned int i = 0; i < nbTypingZone; i++) { // Looking for the current active area
     typingZone * currentTypingZone = typingZoneCollection[i];
     if (currentTypingZone->active) {
       if (currentTypingZone->activeChar == currentTypingZone->nbCol) // If no free space left, discare
@@ -293,20 +297,32 @@ void refreshLiveData() {
     break;
     
     case SETUP_PANNING:
-      lcd.setCursor(13, 1);
-      lcd.print("       ");
-
-      nbSteps = getTypingAreaValue(nbStepsTypingArea);
-      if (nbSteps != 0) {
-        angle = (360.00 / nbStepsInOnePanRevolution) * nbPhotos * nbSteps;
+      if (panningSetupInSteps) {
         lcd.setCursor(13, 1);
-      
-        // Now write the computer angle
-        if (angle < 360)
-          lcd.print(angle);
-        else
-          lcd.print((long)angle);
-        lcd.print(CUSTOM_CHAR_DEGRE);
+        lcd.print("       ");
+  
+        nbSteps = getTypingAreaValue(setupPanningTypingArea);
+        if (nbSteps != 0) {
+          angle = (360.00 / nbStepsInOnePanRevolution) * nbPhotos * nbSteps;
+          lcd.setCursor(13, 1);
+        
+          // Now write the computer angle
+          if (angle < 360)
+            lcd.print(angle);
+          else
+            lcd.print((long)angle);
+          lcd.print(CUSTOM_CHAR_DEGRE);
+        }
+      } else {
+        lcd.setCursor(11, 1);
+        lcd.print("         ");
+        
+        angle = getTypingAreaValue(setupPanningTypingArea);
+        if (angle != 0) {
+          nbSteps = (nbStepsInOnePanRevolution / 360.00) * angle / nbPhotos;
+          lcd.setCursor(11, 1);
+          lcd.print(nbSteps);
+        } 
       }
     break;
      
@@ -407,12 +423,18 @@ void releaseShutter() {
 
 // When everything is done, cleanup everything
 void cleanup() {
-  for (int i = 0; i < nbTypingZone; i++) 
+  for (unsigned int i = 0; i < nbTypingZone; i++) 
     delete(typingZoneCollection[i]);
   
   nbTypingZone = 0;
   noPanning = false;
   shutterspeedFraction = true;
+  panningSetupInSteps = true;
+  
+  Timer1.stop();
+  waitCounter100ms = 0;
+  
+  panning.setCurrentPosition(0); // This is the new Home
 }
 
 
@@ -429,6 +451,27 @@ void initShutterspeedTypingArea(bool firstInit = false) {
     lcd.print("     ");
     shutterspeedTypingArea = initTypingZone(0, 15, 2);
   }
+}
+
+void initPanningTypingArea(bool firstInit = false) {
+  if (!firstInit) {
+    delete(typingZoneCollection[nbTypingZone-1]); // We supose here that it's the latest one
+    nbTypingZone--;
+  }
+  lcd.setCursor(0, 0);
+  if (panningSetupInSteps) {
+    lcd.print(LCD_MENU_SETUP_PANNING_1);    
+    lcd.setCursor(0, 1);
+    lcd.print(LCD_MENU_SETUP_PANNING_2);    
+    setupPanningTypingArea = initTypingZone(0, 11, 5);
+  } else {
+    lcd.print(LCD_MENU_SETUP_PANNING_2);    
+    lcd.setCursor(17, 0);
+    lcd.print(CUSTOM_CHAR_DEGRE);
+    lcd.setCursor(0, 1);
+    lcd.print(LCD_MENU_SETUP_PANNING_1);
+    setupPanningTypingArea = initTypingZone(0, 13, 4);
+  }  
 }
 
 
@@ -450,9 +493,7 @@ void changeState(state newState) {
       
   switch (currentState) {
     case INIT:
-      Timer1.stop();
       cleanup();
-      panning.moveTo(0); // Home
     break;
     
     case SETUP_NBSHOT:
@@ -461,7 +502,7 @@ void changeState(state newState) {
     break;
     
     case SETUP_PANNING:
-      nbStepsTypingArea = initTypingZone(0, 11, 5);
+      initPanningTypingArea(true); // True means first init
     break;
     
     case SETUP_INTERSHOT_DELAY:
@@ -480,18 +521,31 @@ void changeState(state newState) {
       if (prevState == READY_TO_GO) { // First shot
         keyPressed = NO_KEY;
         progressBar(true); // True means init of the progress bar
-        Timer1.start();
       } else { // Looping again n again
         progressBar();
+        Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
       }
-      Timer1.stop(); // Need to disable the timer to avoid concurency issue over waitCounter100ms
       waitCounter100ms += (interval*10);
-      if (waitCounter100ms<=0) {
-        Serial.print("Error: timeout waiting to take the picture (");
-        Serial.print(waitCounter100ms);
-        Serial.println(")");
+      
+      if (waitCounter100ms<=0) { // Check that we are not completely out
+        lcd.clear();
+        lcd.print("Error: Move time is");
+        lcd.setCursor(0, 1);
+        lcd.print("longer than the");
+        lcd.setCursor(0, 2);
+        lcd.print("programmed wait.");
+        lcd.setCursor(0, 3);
+        lcd.print(waitCounter100ms);
+        lcd.print(" (100ms base)");
+        while(keypad.getKey() == NO_KEY); // Press any key to go back to main screen
+        changeState(INIT);
+        return;
       }
-      Timer1.resume(); // Enable timer
+      
+      if (prevState == READY_TO_GO) // First shot
+        Timer1.start();
+      else
+        Timer1.resume(); // Enable timer
     break;   
     
     case RUNNING_POST_WAIT:
@@ -502,6 +556,9 @@ void changeState(state newState) {
     
     case RUNNING_MOVE:
       panning.move(nbSteps * (panningDirection?1:-1));
+    break;
+    
+    default:
     break;
   }
 }
@@ -583,6 +640,10 @@ void loop() {
     break;
     
     case SETUP_PANNING:
+      if (keyPressed == 'C') {  
+        panningSetupInSteps = !panningSetupInSteps;
+        initPanningTypingArea();
+      }
       if (nbSteps != 0) {
         if (keyPressed == 'B') 
           runPanDemo();
