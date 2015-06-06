@@ -17,7 +17,7 @@
 #define LCD_MENU_INIT_1 "Timelapse   A:Static"
 #define LCD_MENU_INIT_2 "  Pan B:Right C:Left"
 #define LCD_MENU_INIT_3 "D:PanoPhoto         "
-#define LCD_MENU_INIT_4 "Moves with numbers  "
+#define LCD_MENU_INIT_4 "1/3: 360     4/6: 2 "
 
 #define LCD_MENU_SETUP_NBSHOT_1 "Nb photos :         "
 #define LCD_MENU_SETUP_NBSHOT_2 "Final 25fps:        "
@@ -231,6 +231,10 @@ void printFullScreen() {
   switch (currentState) {
     case INIT:
       printFullScreenHelper(LCD_MENU_INIT_1, LCD_MENU_INIT_2, LCD_MENU_INIT_3, LCD_MENU_INIT_4);
+      lcd.setCursor(8, 3);
+      lcd.print(CUSTOM_CHAR_DEGRE);
+      lcd.setCursor(19, 3);
+      lcd.print(CUSTOM_CHAR_DEGRE);
     break;
 
     case SETUP_NBSHOT:
