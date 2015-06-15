@@ -1,6 +1,7 @@
 # Pan Tilt Head #
 
-## Parts used ##
+### Parts used ###
+
 Most/all of the stuff used is the cheapest things that you can easily find on ebay for a couple of $$$.
 
 * Stepper motor (28BYJ-48) with a ULN2003 driver board
@@ -11,16 +12,16 @@ Most/all of the stuff used is the cheapest things that you can easily find on eb
 * Arduino Uno
 
 
-## Libraries Used ##
+### External libraries used ###
+
 Additional libraries needs to be added to Documents/Arduino/libraries/
 
-* AccelStepper : http://www.pjrc.com/teensy/td_libs_AccelStepper.html
-* LiquidCrystal_I2C : https://bitbucket.org/fmalpartida/new-liquidcrystal/wiki/Home
-* TimerOne : http://www.pjrc.com/teensy/td_libs_TimerOne.html
-* Keypad : http://www.pjrc.com/teensy/td_libs_Keypad.html
-* Wire
+* [ AccelStepper ](http://www.pjrc.com/teensy/td_libs_AccelStepper.html)
+* [ LiquidCrystal_I2C ](https://bitbucket.org/fmalpartida/new-liquidcrystal/wiki/Home)
+* [ TimerOne ](http://www.pjrc.com/teensy/td_libs_TimerOne.html)
+* [ Keypad ](http://www.pjrc.com/teensy/td_libs_Keypad.html)
 
-## Manual library installations ##
+### Manual library installations ###
 
 ```
 cd <your arduino sketch folder>/libraries
@@ -32,7 +33,7 @@ for i in *.zip ; do unzip $i ; done
 rm -fr __MACOSX
 ```
 
-## The running process for Timelapse ##
+### The running process for Timelapse ###
 
 To track time, the var `waitCounter100ms` is used. There is a counter under interruptions decremented this variable every 100ms. This can go in negative, and will go in negative when the platform is moving. This will then be subtracted from the programmed inter-frame time in the state `RUNNING_PRE_WAIT`.
 
