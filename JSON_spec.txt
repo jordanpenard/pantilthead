@@ -1,0 +1,31 @@
+Protocol version : v1.0
+
+JSON packet format:
+
+{ "board_settings":                            // settings independent of any run mode (BT<->Board)
+    { "oneshot_shutter_hold_delay": Number,    //    hold delay for one shot in ms (camera dependent).
+      "nb_steps_for_full_panning": Number      //    nb of motor steps needed to do a 360° rotation
+    }
+}
+
+{ "timelapse_setup":                           // timelapse setup (BT<->Board)
+    { "nb_shots": Number,                      //    nb shots to be taken
+      "intershot_delay": Number,               //    delay between two shots in ms
+      "panning":                               //    panning movement
+        { "steps_per_shot": Number,            //       number of steps (0 means no panning)
+          "move_right": Boolean,               //       panning to the right (or left)
+          "stop_for_shot" : Boolean            //       stop rotation between shots
+        }
+    }
+}
+
+{ "request":                                   // read the board settings or one setup (BT->Board)
+    String                                     //    name of the element(s) to read (all, actives or board_settings, timelapse_setup,...)
+}
+
+Comments :
+
+board_settings are saved in the eeprom.
+Actives elements are the one for which something is still happening.
+If a field is missing in a BT->Board packet, then it keeps its current value in the board.
+All Board->BT packets are comprehensive.
