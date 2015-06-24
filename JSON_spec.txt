@@ -6,7 +6,7 @@ JSON packet types (sent individually):
 { "board_settings":                           // settings independent of any run mode (BT<->Board)
     { "protocol_version"           : String,  //    protocol version (read-only)
       "strict_mode"                : Boolean, //    strict checking of the protocol (eg. no unknown keys allowed)
-      "capabilities"               : Number,  //    board capabilities ("or" combination of HAS_PANNING=1, HAS_TILTING=2, HAS_SLIDING=4)
+      "capabilities"               : Number,  //    board capabilities ("or" combination of HAS_PANNING=1, HAS_TILTING=2, HAS_SLIDING=4) (read-only)
       "oneshot_shutter_hold_delay" : Number,  //    hold delay for one shot in ms (camera dependent).
       "nb_steps_for_full_panning"  : Number   //    nb of motor steps needed to do a 360° rotation
     }
