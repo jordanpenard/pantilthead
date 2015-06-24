@@ -1,4 +1,4 @@
-Protocol version : v2.0
+Protocol version : v2.1
 
 
 JSON packet types (sent individually):
@@ -14,7 +14,7 @@ JSON packet types (sent individually):
 
 { "timelapse_setup":                           // timelapse setup (BT<->Board)
     { "nb_shots"                   : Number,   //    nb shots to be taken
-      "intershot_delay"            : Number,   //    delay between two shots in ms
+      "intershot_delay"            : Number,   //    delay between two shots in seconds
       "panning":                               //    panning movement
         { "steps_per_shot"         : Number,   //       number of steps (0 means no panning)
           "move_right"             : Boolean,  //       panning to the right (or left)
