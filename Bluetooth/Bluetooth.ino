@@ -5,6 +5,9 @@
 #define bluetooth Serial1
 #include <ArduinoJson.h>
 #include <EEPROM.h>
+#include <AccelStepper.h>
+#include <TimerOne.h>
+
 
 #define RECEIVED_MAX_SIZE 200
 #define PROTOCOL_VERSION "v2.1"
@@ -12,6 +15,20 @@
 #define HAS_TILTING 0
 #define HAS_SLIDING 0
 
+#define MOTOR_REFRESH_TIME_US 100 // This is the time in us to configure the timer to refresh the motor
+#define WAIT_REFRESH_TIME_US 100000 // This is the time in ms to configure the timer to decrement the wait
+
+#define shutterReleasePin PIN_B0
+
+// Panning Motor pin definitions
+#define motorPanPin1  PIN_B1     // IN1 on the ULN2003 driver 1
+#define motorPanPin2  PIN_B2     // IN2 on the ULN2003 driver 1
+#define motorPanPin3  PIN_B3     // IN3 on the ULN2003 driver 1
+#define motorPanPin4  PIN_B4     // IN4 on the ULN2003 driver 1
+
+
+// Initialize with pin sequence IN1-IN3-IN2-IN4 for using the AccelStepper with 28BYJ-48
+AccelStepper panning(AccelStepper::HALF4WIRE, motorPanPin1, motorPanPin3, motorPanPin2, motorPanPin4);
 
 const int CAPABILITIES = HAS_PANNING + HAS_TILTING*2 + HAS_SLIDING*4;
 
@@ -25,8 +42,8 @@ const int JSON_BUFFER_SIZE = JSON_OBJECT_SIZE(10) + JSON_ARRAY_SIZE(0);
 
 // Board setting, loaded at bootup from eeprom
 bool strict_mode = false;
-unsigned int oneshot_shutter_hold_delay = 40;
-unsigned int nb_steps_for_full_panning = 1000;
+unsigned int oneshot_shutter_hold_delay = 0;
+unsigned int nb_steps_for_full_panning = 0;
 
 // Timelapse data
 unsigned int nb_shots = 0;
@@ -34,25 +51,26 @@ unsigned int intershot_delay = 0;
 
 // Panning data
 bool do_panning = false;
-unsigned int steps_per_shot = 0;
+int steps_per_shot = 0;
 bool move_right = false;
 bool stop_for_shot = false;
+
+// Activity flags
+bool active_shutter = false;
+bool active_wait = false;
+bool active_motor = false;
+
+// Processing variables
+unsigned int wait_counter;
 
 
 void write_board_settings() {
   
   EEPROM.update(0, strict_mode ? 1 : 0);
-  
-  Serial.println(oneshot_shutter_hold_delay);
-  Serial.println(oneshot_shutter_hold_delay >> 8);
-  Serial.println(oneshot_shutter_hold_delay & 0x00FF);
-  
+   
   EEPROM.update(1, oneshot_shutter_hold_delay >> 8);
   EEPROM.update(2, oneshot_shutter_hold_delay & 0x00FF);
 
-  Serial.println(EEPROM.read(1));
-  Serial.println(EEPROM.read(2));
-  
   EEPROM.update(3, nb_steps_for_full_panning >> 8);
   EEPROM.update(4, nb_steps_for_full_panning & 0x00FF);
   
@@ -73,8 +91,19 @@ void setup() {
   bluetooth.begin(9600);
   Serial.begin(9600);
   
+  pinMode(shutterReleasePin, OUTPUT);
+  digitalWrite(shutterReleasePin, LOW);
+
   read_board_settings();
   
+  Timer1.initialize(MOTOR_REFRESH_TIME_US); // Init the timer 1
+  Timer1.stop();
+  Timer1.attachInterrupt(interrupt);
+
+  panning.setMaxSpeed(1000.0);
+  panning.setAcceleration(500.0); // acceleration/deceleration rate
+  panning.runToNewPosition(64); // reset motor position
+
 }
 
 void loop() {
@@ -100,9 +129,62 @@ void loop() {
   }
 //  if (Serial.available()) {
 //    bluetooth.write(Serial.read());
-//  }
+//  }    
+    
+   if (active_shutter) {
+     
+    releaseShutter();
+    nb_shots--;
+    
+    active_shutter = false;
+    if (nb_shots != 0) {
+      active_wait = true;
+      wait_counter = intershot_delay * 1000 / (WAIT_REFRESH_TIME_US/1000);
+      Timer1.setPeriod(WAIT_REFRESH_TIME_US);
+      Timer1.start();
+    }
+
+  } else if (active_wait) {
+   
+    if (wait_counter == 0) {
+      Timer1.stop();
+      active_wait = false;
+      if (do_panning) {
+        active_motor = true;
+        panning.move(steps_per_shot * (move_right ? -1 : 1));
+        Timer1.setPeriod(MOTOR_REFRESH_TIME_US);
+        Timer1.start();
+      } else 
+        active_shutter = true;
+    }
+    
+  } else if (active_motor) {
+    
+    if (panning.distanceToGo() == 0) {
+      Timer1.stop();
+      active_motor = false;
+      active_shutter = true;
+    }
+    
+  } else if (nb_shots != 0 && intershot_delay != 0) {
+    active_shutter = true;
+  }
+
 }
 
+
+void releaseShutter() {
+  digitalWrite(shutterReleasePin, HIGH);
+  delay(oneshot_shutter_hold_delay);
+  digitalWrite(shutterReleasePin, LOW);
+}
+
+void interrupt() {
+    if (active_motor)
+      panning.run(); // do one step if required
+    else if (active_wait) 
+      wait_counter--;
+}
 
 void decode_json() {
   
@@ -288,7 +370,10 @@ void receive_request(String request) {
     reply_timelapse_setup();
 
   } else if (String("actives").equals(request)) {
-    reply_ack(0, NULL); // TODO
+    if (active_shutter || active_wait || active_motor)
+      reply_timelapse_setup();
+    else
+      reply_ack(0, NULL); // TODO
     
   } else if (String("board_settings").equals(request)) {
     reply_board_settings();
