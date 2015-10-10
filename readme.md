@@ -33,7 +33,7 @@ Additional libraries needs to be added to Documents/Arduino/libraries/
 #### Bluetooth version
 * [ ArduinoJson ](https://github.com/bblanchon/ArduinoJson)
 
-## Manual library installations
+### Manual library installations
 
 ```
 cd <your arduino sketch folder>/libraries
