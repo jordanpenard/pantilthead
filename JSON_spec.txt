@@ -1,0 +1,63 @@
+Protocol version : v2.1
+
+
+JSON packet types (sent individually):
+
+{ "board_settings":                           // settings independent of any run mode (BT<->Board)
+    { "protocol_version"           : String,  //    protocol version (read-only)
+      "strict_mode"                : Boolean, //    strict checking of the protocol (eg. no unknown keys allowed)
+      "capabilities"               : Number,  //    board capabilities ("or" combination of HAS_PANNING=1, HAS_TILTING=2, HAS_SLIDING=4) (read-only)
+      "oneshot_shutter_hold_delay" : Number,  //    hold delay for one shot in ms (camera dependent).
+      "nb_steps_for_full_panning"  : Number   //    nb of motor steps needed to do a 360° rotation
+    }
+}
+
+{ "timelapse_setup":                           // timelapse setup (BT<->Board)
+    { "nb_shots"                   : Number,   //    nb shots to be taken
+      "intershot_delay"            : Number,   //    delay between two shots in seconds
+      "panning":                               //    panning movement
+        { "steps_per_shot"         : Number,   //       number of steps (0 means no panning)
+          "move_right"             : Boolean,  //       panning to the right (or left)
+          "stop_for_shot"          : Boolean   //       stop rotation between shots
+        }
+    }
+}
+
+{ "request":                                   // read the board settings or one setup (BT->Board)
+    String                                     //    name of the element(s) to read (all, actives or board_settings, timelapse_setup,...)
+}
+
+{ "ack":                                       // after the board receive a packet, an ack is sent to the BT. ACK codes defined below (Board->BT)
+    { "id" : Number,
+      "parameters": [ String ] }
+}
+
+
+Notes:
+
+- Keys are lowercase and comparisons are case sensitive.
+- The end of a BT packet is a '\0' char.
+- ACK are sent for every board_settings and timelapse_setup packet.
+- In case of non strict mode, errors do not block the evaluation of valid JSON sub-parts, but one or several error ACK are sent.
+- In case of strict mode, any encountered error makes the JSON rejected and an ACK with error sent.
+- In case of several errors in a single packet, several ACK are returned.
+- "actives" elements are the one for which something is still happening.
+- On a "request actives", if the result is empty, an ACK ok is returned in place of a setup packet.
+- board_settings data are saved in the eeprom.
+- If a field is missing in a BT->Board packet, then it keeps its current value in the board.
+- Every Board->BT packet is comprehensive.
+- First chars of a keyname can be used instead of the full name. For instance "ti" or "t" is enough for specifying "timelapse_setup". In case of key name ambiguity, the board will send an error and ignore the field.
+
+
+ACK codes:
+
+0- ok.
+1- JSON syntax error. (in case of inability to parse it).
+2- JSON packet does not match the protocol schema.
+3- JSON input buffer overflow.
+4- JSON parser buffer overflow.
+5- Invalid "%s" JSON key name. (eg: Invalid "nb_shotes" JSON key name.)
+6- Ambiguous "%s" JSON key name. (eg: Ambiguous "st" JSON key name.)
+7- "%s" is not a valid request. (eg: "every" is not a valid request.)
+8- Invalid value type "%s" for JSON key name "%s". (eg: Invalid value type "bool" for JSON key name "nb_shots".)
+9- "%s" value out of bounds, has to be in [%s:%s]. (eg: "oneshot_shutter_hold_delay" value out of bounds, has to be in [0:65535].)
