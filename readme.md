@@ -68,3 +68,13 @@ Here is the list of known projects that are compatible with the board :
 
 * [ Android App developed by me ](https://bitbucket.org/xantra/timelapseremote)
 * Android App developed by the spec owner (link to be added)
+
+#### The running process for Timelapse
+
+There is 2 steps managed under interruptions. Waiting and Moving. Here is all the steps in order that the program is going through in case of a timelaspe.
+
+* `active_shutter` : Release the shutter of the camera.
+* `active_wait` : Wait for the programmed `intershot_delay`. An interruption is triggered every `WAIT_REFRESH_TIME_US` micro-seconds, each time decrementing `wait_counter`.
+* `active_motor` : In case of a moving timelapse, move the platform according to the settings. Again this is under interruptions, triggered every `MOTOR_REFRESH_TIME_US` micro-seconds. 
+
+The shutterspeed isn't taken into account yet, that's why you need to make sure that your interframe delay is a bit bigger than your shutterspeed.
