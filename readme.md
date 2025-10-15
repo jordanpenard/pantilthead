@@ -1,6 +1,6 @@
 # Pan Tilt Head
 
-![DSCN3339.JPG](https://bitbucket.org/repo/qenLdy/images/51239531-DSCN3339.JPG)
+![DSCN3339.JPG](https://raw.githubusercontent.com/jordanpenard/pantilthead/refs/heads/master/51239531-DSCN3339.JPG)
 
 ## Parts used
 
@@ -66,8 +66,7 @@ This version of the remote is using a Bluetooth module to communicate with a pho
 Anyone can develop a compatible App, you just need to conforme to the JSON spec (Bluetooth/JSON_spec.txt).
 Here is the list of known projects that are compatible with the board :
 
-* [ Android App developed by me ](https://bitbucket.org/xantra/timelapseremote)
-* Android App developed by the spec owner (link to be added)
+* [ Android App ](https://github.com/jordanpenard/timelapseremote)
 
 #### The running process for Timelapse
 
